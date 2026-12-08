@@ -198,6 +198,40 @@ test('nightness is 0 at noon and 1 at midnight', () => {
   }
 });
 
+test('face light keeps the directional range and blends sun into moon at night', () => {
+  assert.strictEqual(renderer.faceLight(1, 0, 0), 1);
+  assert.strictEqual(renderer.faceLight(0, 0, 0), 0.6);
+  assert.strictEqual(renderer.faceLight(-1, 0, 0), 0.6);
+  assert.strictEqual(renderer.faceLight(0, 1, 0), 1);
+  assert.strictEqual(renderer.faceLight(1, 1, 1), 1);
+  assert.strictEqual(renderer.faceLight(-1, 0, 1), 1);
+  assert.strictEqual(renderer.faceLight(1, 0, 1), 0.6);
+  assert.ok(Math.abs(renderer.faceLight(0.5, 0, 0.5) - 0.7) <= 1e-12);
+  for (let i = 0; i <= 100; i++) {
+    const night = i / 100;
+    for (let rawDot = -1; rawDot <= 1.0001; rawDot += 0.1) {
+      const v = renderer.faceLight(rawDot, 0, night);
+      assert.ok(v >= 0.6 - 1e-12 && v <= 1 + 1e-12, `face light ${v} out of range`);
+    }
+  }
+});
+
+test('night ground is moonlit: about 45 percent of day brightness, cool', () => {
+  const tint = renderer.lightTint(0);
+  const sunAtMidnight = renderer.sunDirection(0);
+  const nightLight = renderer.daylight(0) *
+    renderer.faceLight(sunAtMidnight[1], 0, renderer.nightness(0));
+  const sunAtNoon = renderer.sunDirection(0.5);
+  const dayLight = renderer.daylight(0.5) *
+    renderer.faceLight(sunAtNoon[1], 0, renderer.nightness(0.5));
+  for (let c = 0; c < 3; c++) {
+    const ratio = nightLight * tint[c] / dayLight;
+    assert.ok(ratio >= 0.40 && ratio <= 0.50,
+      `channel ${c} night ratio ${ratio} is not about 45 percent`);
+  }
+  assert.ok(tint[2] > tint[1] && tint[1] > tint[0], 'night light stays cool');
+});
+
 test('sun direction is high at noon, below the horizon at midnight, unit length', () => {
   assert.ok(renderer.sunDirection(0.5)[1] > 0.9);
   assert.ok(renderer.sunDirection(0)[1] < -0.9);
@@ -270,6 +304,8 @@ test('day, sky and sun curves are continuous across the whole cycle', () => {
   let prevZenith = renderer.skyZenith(0);
   let prevTint = renderer.lightTint(0);
   let prevNight = renderer.nightness(0);
+  let prevTop = renderer.daylight(0) *
+    renderer.faceLight(renderer.sunDirection(0)[1], 0, renderer.nightness(0));
   for (let i = 1; i <= 1000; i++) {
     const t = (i * step) % 1;
     const day = renderer.daylight(t);
@@ -298,5 +334,155 @@ test('day, sky and sun curves are continuous across the whole cycle', () => {
     const night = renderer.nightness(t);
     assert.ok(Math.abs(night - prevNight) <= 0.05, `nightness jump at t=${t}`);
     prevNight = night;
+    const top = renderer.daylight(t) *
+      renderer.faceLight(renderer.sunDirection(t)[1], 0, night);
+    assert.ok(Math.abs(top - prevTop) <= 0.05, `top-face light jump at t=${t}`);
+    prevTop = top;
+  }
+});
+
+function makeGLStandIn() {
+  const names = [
+    'DEPTH_TEST', 'CULL_FACE', 'BACK', 'CCW', 'BLEND', 'SRC_ALPHA',
+    'ONE_MINUS_SRC_ALPHA', 'VERTEX_SHADER', 'FRAGMENT_SHADER', 'COMPILE_STATUS',
+    'LINK_STATUS', 'ARRAY_BUFFER', 'ELEMENT_ARRAY_BUFFER', 'STATIC_DRAW', 'FLOAT',
+    'UNSIGNED_BYTE', 'UNSIGNED_INT', 'TRIANGLES', 'LINES', 'COLOR_BUFFER_BIT',
+    'DEPTH_BUFFER_BIT'
+  ];
+  const gl = {
+    draws: [],
+    bufferBytes: new Map(),
+    bufferContents: new Map(),
+    vaoElement: new Map(),
+    currentVAO: null,
+    boundArray: null,
+    boundElement: null
+  };
+  let bit = 0;
+  for (const name of names) gl[name] = 1 << bit++;
+  let nextId = 1;
+  gl.createShader = () => ({ id: nextId++ });
+  gl.createProgram = () => ({ id: nextId++ });
+  gl.createVertexArray = () => ({ id: nextId++ });
+  gl.createBuffer = () => ({ id: nextId++ });
+  gl.shaderSource = () => {};
+  gl.compileShader = () => {};
+  gl.getShaderParameter = () => true;
+  gl.getShaderInfoLog = () => '';
+  gl.attachShader = () => {};
+  gl.linkProgram = () => {};
+  gl.getProgramParameter = () => true;
+  gl.getProgramInfoLog = () => '';
+  gl.deleteShader = () => {};
+  gl.deleteProgram = () => {};
+  gl.deleteVertexArray = () => {};
+  gl.deleteBuffer = () => {};
+  gl.getUniformLocation = (program, name) => ({ program, name });
+  gl.getAttribLocation = (program, name) => name;
+  gl.bindVertexArray = (vao) => {
+    gl.currentVAO = vao;
+  };
+  gl.bindBuffer = (target, buffer) => {
+    if (target === gl.ELEMENT_ARRAY_BUFFER) {
+      gl.boundElement = buffer;
+      if (gl.currentVAO !== null) gl.vaoElement.set(gl.currentVAO, buffer);
+    } else {
+      gl.boundArray = buffer;
+    }
+  };
+  gl.bufferData = (target, data) => {
+    const buffer = target === gl.ELEMENT_ARRAY_BUFFER ? gl.boundElement : gl.boundArray;
+    gl.bufferBytes.set(buffer, data.byteLength);
+    if (target === gl.ELEMENT_ARRAY_BUFFER) {
+      gl.bufferContents.set(buffer, Uint32Array.from(data));
+    }
+  };
+  gl.enableVertexAttribArray = () => {};
+  gl.vertexAttribPointer = () => {};
+  gl.viewport = () => {};
+  gl.clearColor = () => {};
+  gl.clear = () => {};
+  gl.enable = () => {};
+  gl.disable = () => {};
+  gl.cullFace = () => {};
+  gl.frontFace = () => {};
+  gl.useProgram = () => {};
+  gl.uniformMatrix4fv = () => {};
+  gl.uniform3f = () => {};
+  gl.uniform1f = () => {};
+  gl.depthMask = () => {};
+  gl.blendFunc = () => {};
+  gl.drawArrays = () => {};
+  gl.drawElements = (mode, count, type, offset) => {
+    const buffer = gl.vaoElement.get(gl.currentVAO);
+    gl.draws.push({
+      count,
+      bytes: buffer === undefined ? 0 : gl.bufferBytes.get(buffer) || 0,
+      contents: buffer === undefined ? null : gl.bufferContents.get(buffer) || null
+    });
+  };
+  return gl;
+}
+
+test('every drawElements finds its own mesh element buffer in both views', () => {
+  const gl = makeGLStandIn();
+  const instance = renderer.create({ getContext: () => gl, width: 800, height: 600 });
+
+  function mesh(indices, verts) {
+    return {
+      positions: new Float32Array(verts * 3),
+      normals: new Float32Array(verts * 3),
+      colors: new Uint8Array(verts * 3),
+      indices: Uint32Array.from(indices)
+    };
+  }
+
+  const opaque = mesh([0, 1, 2, 0, 2, 3], 4);
+  const water = mesh([4, 5, 6, 4, 6, 7], 8);
+  const chunk = { cx: 0, cz: 0, mesh: { opaque, water } };
+  const figure = mesh([1, 0, 2, 1, 2, 0], 3);
+  const held = mesh([8, 9, 10, 8, 10, 9, 11, 10, 9, 11, 9, 8], 12);
+
+  const frames = [
+    { view: 'first', progress: 0.5, heldItem: true },
+    { view: 'third', progress: 0.5, heldItem: false },
+    { view: 'first', progress: 1, heldItem: true },
+    { view: 'third', progress: 0, heldItem: false }
+  ];
+
+  for (const f of frames) {
+    gl.draws.length = 0;
+    instance.drawFrame({
+      time: 0.3,
+      camera: { x: 8.5, y: 30.6, z: 8.5, yaw: 0.4, pitch: -0.2 },
+      chunks: [chunk],
+      figures: [{ mesh: figure, x: 9.5, y: 30, z: 6.5, yaw: 1.2 }],
+      outline: { x: 8, y: 29, z: 5, progress: f.progress },
+      view: f.view,
+      held: f.heldItem ? { mesh: held, swing: 0.4 } : null
+    });
+
+    const expect = [
+      { count: 6, mesh: opaque },
+      { count: 6, mesh: water },
+      { count: 6, mesh: figure }
+    ];
+    if (f.progress > 0) expect.push({ count: 36, overlay: true });
+    if (f.heldItem) expect.push({ count: 12, mesh: held });
+
+    assert.strictEqual(gl.draws.length, expect.length, 'draw count for view ' + f.view);
+    for (let i = 0; i < expect.length; i++) {
+      const draw = gl.draws[i];
+      const want = expect[i];
+      assert.ok(draw.bytes >= want.count * 4,
+        `element buffer too small for draw ${i}: ${draw.bytes} bytes for ${want.count} indices`);
+      if (want.overlay) {
+        assert.ok(draw.contents && draw.contents.length === 36, 'overlay cube indices');
+      } else {
+        assert.ok(draw.contents, 'element buffer has contents');
+        assert.deepStrictEqual(Array.from(draw.contents), Array.from(want.mesh.indices),
+          `draw ${i} of view ${f.view} uses the wrong element buffer`);
+      }
+    }
   }
 });
