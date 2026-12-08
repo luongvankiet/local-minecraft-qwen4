@@ -89,37 +89,51 @@
     return n;
   }
 
-  // Scans a column top down: the surface is the highest non-air block, the
-  // ground the highest solid non-liquid block. Each is -1 when the column
-  // has none.
-  function scanColumn(world, x, z) {
+  // Scans a column top down: the surface is the highest non-air block, and the
+  // step is the top of the highest solid non-liquid block at or below the feet
+  // (a block the creature can stand on or step onto); blocks above the step
+  // height, a canopy or a roof, are skipped. Each is -1 when the column has
+  // none in reach.
+  function scanColumn(world, x, z, feetY) {
+    let surface = -1;
+    let step = -1;
+    const limit = feetY + TOUCH_EPS;
+    for (let y = VX.core.WORLD_HEIGHT - 1; y >= 0; y--) {
+      const id = world.getBlock(x, y, z);
+      if (surface < 0 && id !== VX.blocks.AIR) surface = id;
+      if (step < 0 && y <= limit && VX.blocks.isSolid(id) && !VX.blocks.isLiquid(id)) step = y + 1;
+      if (surface >= 0 && step >= 0) break;
+    }
+    return { surface, step };
+  }
+
+  // The ground test for a spawn candidate column: the ground is the highest
+  // solid non-liquid block that is not leaves or wood, so creatures never
+  // land on trees; it needs two clear blocks above it, the column surface must
+  // not be water, and the candidate must sit at least 4 blocks from the player.
+  // Returns the ground block y, or -1 when the column fails.
+  function groundOk(world, x, z, player) {
     let surface = -1;
     let ground = -1;
     for (let y = VX.core.WORLD_HEIGHT - 1; y >= 0; y--) {
       const id = world.getBlock(x, y, z);
       if (surface < 0 && id !== VX.blocks.AIR) surface = id;
-      if (ground < 0 && VX.blocks.isSolid(id) && !VX.blocks.isLiquid(id)) ground = y;
+      if (ground < 0 && VX.blocks.isSolid(id) && !VX.blocks.isLiquid(id) &&
+          id !== VX.blocks.LEAVES && id !== VX.blocks.WOOD) {
+        ground = y;
+      }
       if (surface >= 0 && ground >= 0) break;
     }
-    return { surface, ground };
-  }
-
-  // The ground test for a spawn candidate column: the first solid non-liquid
-  // block needs two clear blocks above it, the column surface must not be
-  // water, and the candidate must sit at least 4 blocks from the player.
-  // Returns the ground block y, or -1 when the column fails.
-  function groundOk(world, x, z, player) {
-    const col = scanColumn(world, x, z);
-    if (col.ground < 0) return -1;
-    if (col.surface === VX.blocks.WATER) return -1;
-    const above1 = world.getBlock(x, col.ground + 1, z);
-    const above2 = world.getBlock(x, col.ground + 2, z);
+    if (ground < 0) return -1;
+    if (surface === VX.blocks.WATER) return -1;
+    const above1 = world.getBlock(x, ground + 1, z);
+    const above2 = world.getBlock(x, ground + 2, z);
     if (VX.blocks.isSolid(above1) || VX.blocks.isLiquid(above1)) return -1;
     if (VX.blocks.isSolid(above2) || VX.blocks.isLiquid(above2)) return -1;
     const dx = x + 0.5 - player.x;
     const dz = z + 0.5 - player.z;
     if (Math.sqrt(dx * dx + dz * dz) < SPAWN_MIN_PLAYER_DIST) return -1;
-    return col.ground;
+    return ground;
   }
 
   // Tries up to SPAWN_TRIES candidates around the player and returns the first
@@ -186,8 +200,10 @@
   }
 
   // Moves one axis by delta. Refused when any column under the candidate
-  // footprint has its surface water or its top more than one block above the
-  // feet (a wall). Returns true when the move was refused.
+  // footprint has its surface water, or when the body at the feet the creature
+  // would stand on there — after a one-block step — would intersect a solid
+  // block: walls, trunks and ceilings too low for the creature stop it,
+  // canopies and roofs that leave room for its height do not.
   function moveAxis(c, world, axis, delta) {
     if (delta === 0) return false;
     const nx = axis === 0 ? c.x + delta : c.x;
@@ -196,11 +212,34 @@
     const x1 = Math.floor(nx + HALF);
     const z0 = Math.floor(nz - HALF);
     const z1 = Math.floor(nz + HALF);
+    let step = -1;
     for (let bx = x0; bx <= x1; bx++) {
       for (let bz = z0; bz <= z1; bz++) {
-        const col = scanColumn(world, bx, bz);
+        const col = scanColumn(world, bx, bz, c.y);
         if (col.surface === VX.blocks.WATER) return true;
-        if (col.ground >= 0 && col.ground + 1 > c.y + 1 + TOUCH_EPS) return true;
+        if (col.step > step) step = col.step;
+      }
+    }
+    const feet = step > c.y ? step : c.y;
+    const minY = feet;
+    const maxY = feet + SIZES[c.kind].height;
+    const minX = nx - HALF;
+    const maxX = nx + HALF;
+    const minZ = nz - HALF;
+    const maxZ = nz + HALF;
+    const y0 = Math.floor(minY);
+    const y1 = Math.floor(maxY - TOUCH_EPS);
+    for (let bx = x0; bx <= x1; bx++) {
+      for (let bz = z0; bz <= z1; bz++) {
+        for (let by = y0; by <= y1; by++) {
+          const id = world.getBlock(bx, by, bz);
+          if (!VX.blocks.isSolid(id) || VX.blocks.isLiquid(id)) continue;
+          if (minX < bx + 1 - TOUCH_EPS && maxX > bx + TOUCH_EPS &&
+              minY < by + 1 - TOUCH_EPS && maxY > by + TOUCH_EPS &&
+              minZ < bz + 1 - TOUCH_EPS && maxZ > bz + TOUCH_EPS) {
+            return true;
+          }
+        }
       }
     }
     c.x = nx;
@@ -208,8 +247,11 @@
     return false;
   }
 
-  // Settles the feet onto the highest solid non-liquid top under the
-  // footprint: up at most one block, down at up to FALL_SPEED per second.
+  // Settles the feet onto the highest solid non-liquid top under the footprint
+  // that the creature can stand on (at most one block above the feet): up at
+  // most one block, down at up to FALL_SPEED per second. Canopies above the
+  // step height are not support, so a creature under a tree settles on the
+  // forest floor and never floats when the ground under it is removed.
   function settle(c, world, h) {
     const x0 = Math.floor(c.x - HALF);
     const x1 = Math.floor(c.x + HALF);
@@ -218,13 +260,13 @@
     let support = -1;
     for (let bx = x0; bx <= x1; bx++) {
       for (let bz = z0; bz <= z1; bz++) {
-        const ground = scanColumn(world, bx, bz).ground;
-        if (ground >= 0 && ground + 1 > support) support = ground + 1;
+        const step = scanColumn(world, bx, bz, c.y).step;
+        if (step > support) support = step;
       }
     }
     if (support < 0) return;
     if (support > c.y) {
-      if (support <= c.y + 1 + TOUCH_EPS) c.y = support;
+      c.y = support;
     } else if (support < c.y) {
       c.y = Math.max(support, c.y - FALL_SPEED * h);
     }
