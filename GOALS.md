@@ -56,7 +56,7 @@ amounts, own interface look (recipe cards in a list, not a copy of any other gam
 - Inventory: 36 slots, the first 9 are the hotbar. Stacks hold up to 99; tools do not stack. Placing a block uses
   one from the selected hotbar slot. You start with nothing. Press E to open the bag: click a slot, then another, to
   move or merge stacks. The inventory is saved per seed with the world edits, and the reset key clears it too.
-- New blocks: planks and workbench. New items: stick; axe, pick and shovel in wood and in stone.
+- New blocks: planks and workbench. New items: stick; axe, pick and shovel in wood and in stone; beef and pork.
 - Crafting by hand (in the bag screen, anywhere): 1 wood -> 3 planks; 1 planks -> 2 sticks; 5 planks -> 1 workbench.
 - Crafting at a workbench (use a placed workbench with the place button): axe = 3 head material + 1 stick;
   pick = 3 head material + 2 sticks; shovel = 1 head material + 1 stick. Head material is planks for wood tools and
@@ -75,8 +75,59 @@ amounts, own interface look (recipe cards in a list, not a copy of any other gam
   thirds of their mesh colour in daylight; the sky gets a horizon-to-zenith gradient, a sun, a moon and a few stars;
   fog starts at 48 blocks.
 
+## First and third view (added by the owner while stage 2 was being designed)
+- V switches between first view (through the player's eyes, as now) and third view (the camera behind and a little
+  above the player, about 4.5 blocks back, looking where the player looks). In third view the camera never goes
+  inside terrain: when a block is in the way it moves closer to the player.
+- In third view you see the player: an original simple figure built from a few boxes (head, body, two arms, two
+  legs) in its own colours, facing where the player faces. Legs and arms swing while walking, faster when
+  sprinting; the arm swings while harvesting; the figure holds the selected tool or block in its hand.
+- In first view the selected tool or block shows at the lower right of the screen and swings while harvesting.
+- Aiming, harvesting and placing work the same in both views: the aimed block is the one the player looks at, and
+  the crosshair marks it.
+- The figure and the held item are drawn by code like everything else: no image or model files, and no imitation
+  of another game's character.
+
+## Night creatures (added by the owner while stage 2 was being designed)
+- At night, creatures called murks appear on land in the dark, some way from the player (never in view right next
+  to the player, never in water, never in creative mode unless asked for through `VX.debug`). There are at most
+  six at a time. A murk is an original creature: a squat dark boxy body on short legs with two glowing eyes, drawn by
+  code, not an imitation of another game's monsters.
+- A murk wanders until the player is within about 16 blocks, then comes for the player: it walks around trees,
+  hops up one-block steps, and cannot pass through blocks, so walls and a roof keep it out. On touching the player
+  it hits (with a pause between hits) and knocks the player back a little.
+- The player has health (20 points), shown as a bar above the hotbar; being hit flashes the screen edge red. Health
+  comes back slowly when no murk has hit for a while. At zero the player falls: a short "You fell" screen, then
+  back at the spawn point with full health; the inventory is kept.
+- The player can fight back: the dig button on a murk hits it (a murk in the crosshair within reach is hit instead
+  of harvesting the block behind it). Bare hand does 1 damage, any wood tool 3, any stone tool 5, and a hit with a
+  tool wears it by one. A murk has 10 health, is knocked back and flashes when hit, and bursts into a few dark
+  cubes when it dies. It drops nothing.
+- At dawn the murks left fade away. Day is safe.
+- In third view the player sees all of this from behind; murks are drawn in both views.
+
+## Animals and food (added by the owner while stage 2 was being designed)
+- Cows and pigs live on grassland, by day and by night, in small groups, at most eight animals near the player.
+  They appear out of sight, some way from the player, never in water. They wander and stop to graze; when hit they
+  run from the player for a few seconds. They are simple boxy figures in the game's own style, drawn by code.
+- The player hunts them with the dig button, like fighting a murk (same damage by hand and by tool, same tool wear,
+  knocked back and flashing when hit). A cow has 8 health and drops 2 beef; a pig has 5 health and drops 1 pork.
+  The drop goes straight into the inventory with the pickup note.
+- Food: with beef or pork in the selected hotbar slot and health below full, the place button eats one and gives
+  back 6 health (not above 20). Food stacks like other items and has its own icon. Murks do not attack animals.
+
+## Sound (added by the owner while stage 2 was being designed)
+- Sound effects made in code with Web Audio: no sound files. Sound starts with the first click (browsers need a
+  click first) and M switches it off and on.
+- Effects: footsteps while walking (quicker when sprinting, none in the air), a tick while harvesting, a block
+  breaking, a block placed, an item picked up, crafting, a tool breaking, a hit landing, the player hurt, the player
+  falling, eating, a murk growling when one is near and when it dies, a cow lowing and a pig grunting now and then
+  (quieter with distance), a soft click in the bag and recipe screens. Each effect is short and distinct; none is
+  harsh or loud.
+
 ## How stage 2 is built
 1. One worker extends `CONTRACT.md`, the shared base (new blocks, the item table) and the page shell.
-2. Six workers build six parts at the same time, each in its own files: inventory, crafting, harvesting, item
-   icons, the renderer changes, the interface changes.
+2. Ten workers build ten parts, each in its own files, as many at the same time as the engine takes (eight):
+   inventory, crafting, harvesting, item icons, figures (player, murk, cow, pig, held item), creatures (murks and
+   animals), health and fighting, sound, the renderer changes, the interface changes.
 3. One worker joins them into the game.
