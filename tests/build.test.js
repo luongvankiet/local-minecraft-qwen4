@@ -16,7 +16,7 @@ test('build inlines every script and the stylesheet into dist/loamlands.html', (
 
   const html = fs.readFileSync(dist, 'utf8');
   assert.ok(html.startsWith('<!DOCTYPE html>'));
-  assert.strictEqual((html.match(/<script>/g) || []).length, 8, 'one inline script per src script');
+  assert.strictEqual((html.match(/<script>/g) || []).length, 17, 'one inline script per src script');
   assert.strictEqual((html.match(/<style>/g) || []).length, 1);
   assert.ok(!html.includes('src="src/'));
   assert.ok(!html.includes('href="src/'));

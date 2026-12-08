@@ -9,8 +9,8 @@ function isRgb(c) {
   return Array.isArray(c) && c.length === 3 && c.every((n) => Number.isInteger(n) && n >= 0 && n <= 255);
 }
 
-test('table has ten blocks with contiguous ids', () => {
-  assert.strictEqual(blocks.table.length, 10);
+test('table has twelve blocks with contiguous ids', () => {
+  assert.strictEqual(blocks.table.length, 12);
   blocks.table.forEach((b, i) => {
     assert.strictEqual(b.id, i);
     assert.strictEqual(typeof b.name, 'string');
@@ -42,7 +42,7 @@ test('block flags match the intended kinds', () => {
   assert.strictEqual(leaves.transparent, true);
   assert.strictEqual(leaves.liquid, false);
 
-  for (const id of [1, 2, 3, 4, 5, 6, 8]) {
+  for (const id of [1, 2, 3, 4, 5, 6, 8, 10, 11]) {
     const b = blocks.get(id);
     assert.strictEqual(b.solid, true, b.name + ' is solid');
     assert.strictEqual(b.transparent, false, b.name + ' is opaque');
@@ -61,9 +61,11 @@ test('id constants match the table', () => {
   assert.strictEqual(blocks.LEAVES, 7);
   assert.strictEqual(blocks.SNOW, 8);
   assert.strictEqual(blocks.WATER, 9);
+  assert.strictEqual(blocks.PLANKS, 10);
+  assert.strictEqual(blocks.WORKBENCH, 11);
 });
 
-test('hotbar holds exactly nine placeable block ids', () => {
+test('hotbar holds nine block ids and the stage 2 blocks join the placeable set', () => {
   assert.strictEqual(blocks.HOTBAR.length, 9);
   for (const id of blocks.HOTBAR) {
     const b = blocks.get(id);
@@ -72,7 +74,8 @@ test('hotbar holds exactly nine placeable block ids', () => {
     assert.strictEqual(b.hotbar, true);
   }
   const inHotbar = blocks.table.filter((b) => b.hotbar).map((b) => b.id);
-  assert.deepStrictEqual(inHotbar.slice().sort((a, b) => a - b), blocks.HOTBAR.slice().sort((a, b) => a - b));
+  assert.deepStrictEqual(inHotbar.slice().sort((a, b) => a - b),
+    blocks.HOTBAR.concat([blocks.PLANKS, blocks.WORKBENCH]).sort((a, b) => a - b));
 });
 
 test('get and predicate helpers handle unknown ids', () => {

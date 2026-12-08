@@ -79,7 +79,7 @@ test('getBlock returns air outside the vertical range and never throws', () => {
 test('setBlock rejects unknown ids and unchanged blocks', () => {
   const w = world.create(7);
   const y = 40;
-  assert.strictEqual(w.setBlock(0, y, 0, 10), false);
+  assert.strictEqual(w.setBlock(0, y, 0, 99), false);
   assert.strictEqual(w.setBlock(0, y, 0, -1), false);
   const current = w.getBlock(0, y, 0);
   assert.strictEqual(w.setBlock(0, y, 0, current), false);

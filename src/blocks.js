@@ -16,7 +16,9 @@
     block(6, 'wood', true, false, false, [164, 132, 84], [106, 80, 54], [164, 132, 84], true),
     block(7, 'leaves', true, true, false, [64, 118, 56], [64, 118, 56], [58, 108, 50], true),
     block(8, 'snow', true, false, false, [240, 244, 247], [228, 233, 238], [210, 216, 222], true),
-    block(9, 'water', false, true, true, [46, 102, 160], [46, 102, 160], [42, 92, 146], true)
+    block(9, 'water', false, true, true, [46, 102, 160], [46, 102, 160], [42, 92, 146], true),
+    block(10, 'planks', true, false, false, [178, 143, 94], [164, 129, 80], [152, 118, 72], true),
+    block(11, 'workbench', true, false, false, [120, 92, 60], [142, 110, 74], [108, 80, 52], true)
   ];
 
   const HOTBAR = [1, 2, 3, 4, 5, 6, 7, 8, 9];
@@ -34,6 +36,8 @@
     LEAVES: 7,
     SNOW: 8,
     WATER: 9,
+    PLANKS: 10,
+    WORKBENCH: 11,
 
     get(id) {
       return table[id];
