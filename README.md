@@ -4,7 +4,7 @@ A small Minecraft-like voxel survival game that runs from one HTML file, with ev
 a local model: **Qwen4 35B (IQ3_S quant, 16.6 GB) running in the Splash app on an M5 Max MacBook Pro with 64 GB**,
 set to a 1M-token context and eight requests at once.
 
-Play it: https://loamlands.luongvankiet-97.workers.dev
+Play it: https://minecraft-clone.luongvankiet-97.workers.dev
 
 No dependencies: hand-written WebGL2, no libraries, no image, font or sound files. Blocks, icons, creatures and
 sound effects are all made in code.
