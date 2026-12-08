@@ -20,6 +20,116 @@
   const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
   const PICKUP_MS = 1200;
   const FELL_MS = 2500;
+  const NAME_FADE_MS = 2000;
+  const PIP_COUNT = 10;
+  const PIP_HEALTH = 2;
+  const PIP_FILL = '#c94a32';
+  const PIP_OUTLINE = '#5e1c10';
+
+  // A small leaf with a stem, one character per pixel of an 8x8 grid.
+  const PIP_ROWS = [
+    '........',
+    '....###.',
+    '..#####.',
+    '.######.',
+    '.####...',
+    '..##....',
+    '.##.....',
+    '........'
+  ];
+
+  function pipStates(health) {
+    const states = [];
+    for (let i = 0; i < PIP_COUNT; i++) {
+      const need = PIP_HEALTH * (i + 1);
+      if (health >= need) states.push('full');
+      else if (health === need - 1) states.push('half');
+      else states.push('empty');
+    }
+    return states;
+  }
+
+  // Green at full wear through yellow to red; the bar width is the wear fraction.
+  function wearColor(fraction) {
+    return 'hsl(' + Math.round(fraction * 110) + ', 70%, 46%)';
+  }
+
+  function wearWidth(fraction) {
+    return fraction;
+  }
+
+  function pipRuns(cells) {
+    const rows = new Map();
+    for (const cell of cells) {
+      if (!rows.has(cell[1])) rows.set(cell[1], []);
+      rows.get(cell[1]).push(cell[0]);
+    }
+    const runs = [];
+    for (const y of rows.keys()) {
+      const xs = rows.get(y).sort(function (a, b) { return a - b; });
+      let start = xs[0];
+      let prev = xs[0];
+      let w = 1;
+      for (let i = 1; i < xs.length; i++) {
+        if (xs[i] === prev + 1) {
+          w++;
+        } else {
+          runs.push({ x: start, y: y, w: w });
+          start = xs[i];
+          w = 1;
+        }
+        prev = xs[i];
+      }
+      runs.push({ x: start, y: y, w: w });
+    }
+    return runs;
+  }
+
+  function clipRuns(runs, limit) {
+    const out = [];
+    for (const r of runs) {
+      if (r.x >= limit) continue;
+      out.push({ x: r.x, y: r.y, w: Math.min(r.w, limit - r.x) });
+    }
+    return out;
+  }
+
+  function pipSvg(state) {
+    const fill = [];
+    for (let y = 0; y < PIP_ROWS.length; y++) {
+      for (let x = 0; x < PIP_ROWS[y].length; x++) {
+        if (PIP_ROWS[y][x] === '#') fill.push([x, y]);
+      }
+    }
+    const fillSet = new Set();
+    for (const cell of fill) fillSet.add(cell[0] + ',' + cell[1]);
+    const outlineSeen = new Set();
+    const outline = [];
+    for (const cell of fill) {
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const nx = cell[0] + dx;
+          const ny = cell[1] + dy;
+          if (nx < 0 || nx > 7 || ny < 0 || ny > 7) continue;
+          const key = nx + ',' + ny;
+          if (fillSet.has(key) || outlineSeen.has(key)) continue;
+          outlineSeen.add(key);
+          outline.push([nx, ny]);
+        }
+      }
+    }
+    let svg = '<svg viewBox="0 0 8 8" shape-rendering="crispEdges">';
+    for (const r of pipRuns(outline)) {
+      svg += '<rect x="' + r.x + '" y="' + r.y + '" width="' + r.w +
+        '" height="1" fill="' + PIP_OUTLINE + '"/>';
+    }
+    const shown = state === 'half' ? clipRuns(pipRuns(fill), 4) : pipRuns(fill);
+    for (const r of shown) {
+      svg += '<rect x="' + r.x + '" y="' + r.y + '" width="' + r.w +
+        '" height="1" fill="' + PIP_FILL + '"/>';
+    }
+    return svg + '</svg>';
+  }
 
   // Pure screen logic, no DOM: what a slot cell shows, the bag click rule,
   // and which recipe cards a screen lists with what you have.
@@ -105,6 +215,7 @@
     let ringArc = null;
     let pickupTimer = null;
     let fellTimer = null;
+    let nameTimer = null;
     let holdActive = false;
 
     // With a hold callback registered the hold pair is the single dig trigger.
@@ -149,9 +260,14 @@
     panel.appendChild(hint);
     startScreen.appendChild(panel);
 
-    const healthFill = document.createElement('div');
-    healthFill.className = 'health-fill';
-    healthEl.appendChild(healthFill);
+    const pips = [];
+    const pipState = new Array(PIP_COUNT).fill(null);
+    for (let i = 0; i < PIP_COUNT; i++) {
+      const pip = document.createElement('div');
+      pip.className = 'pip';
+      healthEl.appendChild(pip);
+      pips.push(pip);
+    }
 
     ringEl.innerHTML = '<svg viewBox="0 0 44 44" width="44" height="44">' +
       '<circle class="ring-track" cx="22" cy="22" r="18"></circle>' +
@@ -182,9 +298,10 @@
       }
       let html = '<span class="slot-icon">' + iconSvg(view.item) + '</span>';
       if (view.count > 1) html += '<span class="slot-count">' + view.count + '</span>';
-      if (view.wear !== null) {
+      // A tool that has not been used yet shows no wear bar.
+      if (view.wear !== null && view.wear < 1) {
         html += '<span class="wear-bar"><span class="wear-fill" style="width:' +
-          Math.round(view.wear * 100) + '%"></span></span>';
+          Math.round(wearWidth(view.wear) * 100) + '%;background:' + wearColor(view.wear) + '"></span></span>';
       }
       cell.innerHTML = html;
     }
@@ -356,14 +473,15 @@
       setSelected(ui.selected);
     }
 
-    function healthColor(frac) {
-      return 'hsl(' + Math.round(frac * 110) + ', 62%, 46%)';
-    }
-
     function setHealth(health) {
-      const frac = core.clamp(health / VX.items.MAX_HEALTH, 0, 1);
-      healthFill.style.width = frac * 100 + '%';
-      healthFill.style.backgroundColor = healthColor(frac);
+      const states = pipStates(health);
+      for (let i = 0; i < PIP_COUNT; i++) {
+        if (states[i] !== pipState[i]) {
+          pips[i].innerHTML = pipSvg(states[i]);
+          pipState[i] = states[i];
+        }
+      }
+      healthEl.classList.toggle('low', health <= 4);
       healthEl.hidden = false;
     }
 
@@ -425,8 +543,23 @@
         cells[n].classList.toggle('selected', n === index);
       }
       const name = selectedName(index);
-      slotName.textContent = name === null ? '' : name;
-      slotName.hidden = name === null;
+      if (name === null) {
+        slotName.textContent = '';
+        slotName.hidden = true;
+        if (nameTimer !== null) {
+          clearTimeout(nameTimer);
+          nameTimer = null;
+        }
+      } else {
+        slotName.textContent = name;
+        slotName.hidden = false;
+        slotName.classList.toggle('faded', false);
+        if (nameTimer !== null) clearTimeout(nameTimer);
+        nameTimer = setTimeout(function () {
+          slotName.classList.toggle('faded', true);
+          nameTimer = null;
+        }, NAME_FADE_MS);
+      }
       ui.selected = index;
     }
 
@@ -669,4 +802,7 @@
   VX.ui.hotbarCells = hotbarCells;
   VX.ui.slotClick = slotClick;
   VX.ui.recipeCards = recipeCards;
+  VX.ui.pipStates = pipStates;
+  VX.ui.wearColor = wearColor;
+  VX.ui.wearWidth = wearWidth;
 })();
