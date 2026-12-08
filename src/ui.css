@@ -1,0 +1,169 @@
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #0e1216;
+  color: #e8ecef;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  user-select: none;
+}
+
+#canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#hud {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 10;
+}
+
+#hud[hidden],
+#start-screen[hidden] {
+  display: none;
+}
+
+#crosshair {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+}
+
+#crosshair::before,
+#crosshair::after {
+  content: "";
+  position: absolute;
+  background: rgba(255, 255, 255, 0.9);
+  box-shadow: 0 0 3px rgba(0, 0, 0, 0.7);
+}
+
+#crosshair::before {
+  left: -9px;
+  top: -1px;
+  width: 18px;
+  height: 2px;
+}
+
+#crosshair::after {
+  left: -1px;
+  top: -9px;
+  width: 2px;
+  height: 18px;
+}
+
+#hotbar {
+  position: absolute;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 6px;
+  padding: 8px;
+  border-radius: 12px;
+  background: rgba(12, 16, 20, 0.55);
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.35);
+}
+
+#hotbar .slot {
+  width: 46px;
+  height: 46px;
+  border-radius: 8px;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.18),
+    inset 0 -10px 14px rgba(0, 0, 0, 0.22);
+  transition: transform 0.08s ease-out, box-shadow 0.08s ease-out;
+}
+
+#hotbar .slot.selected {
+  transform: translateY(-2px) scale(1.14);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.35),
+    0 0 0 2px #ffffff,
+    0 6px 14px rgba(0, 0, 0, 0.45);
+}
+
+#hotbar .slot-name {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 8px);
+  transform: translateX(-50%);
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(12, 16, 20, 0.65);
+  font-size: 13px;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+#info {
+  position: absolute;
+  left: 12px;
+  top: 10px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: rgba(12, 16, 20, 0.55);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  color: rgba(232, 236, 239, 0.92);
+  white-space: pre;
+}
+
+#start-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(8, 11, 14, 0.62);
+  backdrop-filter: blur(6px);
+  cursor: pointer;
+}
+
+#start-screen .panel {
+  width: min(440px, calc(100vw - 48px));
+  padding: 30px 36px;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(16, 21, 26, 0.94);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.5);
+}
+
+#start-screen h1 {
+  margin: 0 0 20px;
+  font-size: 34px;
+  font-weight: 650;
+  letter-spacing: 0.14em;
+  text-align: center;
+}
+
+#start-screen .control {
+  display: flex;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 5px 0;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+#start-screen .control .key {
+  color: #9fb3c8;
+}
+
+#start-screen .hint {
+  margin: 22px auto 0;
+  width: fit-content;
+  padding: 6px 16px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.09);
+  font-size: 13px;
+  letter-spacing: 0.05em;
+}
