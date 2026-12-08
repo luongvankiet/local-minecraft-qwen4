@@ -414,6 +414,21 @@ test('food in the selected slot is eaten and gives health back', () => {
   assert.strictEqual(VX.debug.getInventory().slots[0], null, 'the emptied slot is cleared');
 });
 
+test('food is eaten with no block in reach', () => {
+  VX.debug.give(VX.items.BEEF, 1);
+  VX.debug.setHealth(8);
+  // The feet sit on the world's top layer, so looking straight up finds no
+  // block within reach whatever the terrain below.
+  VX.debug.setPosition(boot.player.x, VX.core.WORLD_HEIGHT - 1, boot.player.z);
+  VX.debug.setLook(0, Math.PI / 2 - 0.02);
+  const before = VX.debug.getInventory().slots[0];
+  assert.ok(before !== null && before.item === VX.items.BEEF);
+  assert.strictEqual(VX.debug.place(), true, 'the press eats with no block in reach');
+  assert.strictEqual(VX.debug.getHealth(), 8 + VX.items.FOOD_HEAL);
+  assert.strictEqual(countItem(VX.items.BEEF), 0);
+  assert.strictEqual(VX.debug.getInventory().slots[0], null);
+});
+
 test('crafts a wood axe at the workbench', () => {
   assert.strictEqual(VX.debug.craft('wood_axe', false), false, 'a bench recipe fails at hand');
   VX.debug.give(VX.blocks.WOOD, 1);

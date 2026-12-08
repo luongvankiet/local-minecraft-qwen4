@@ -367,15 +367,12 @@
 
   function onPlacePress() {
     if (vit.dead) return false;
-    const aim = VX.physics.raycast(world, player, REACH);
-    if (aim === null) return false;
-    if (creative) return placeAt(aim, ui.selected, false);
-
     const slot = ui.selected;
     const sel = inv.slots[slot];
-    if (sel !== null) {
+    // Eating needs no aim: food goes down wherever the player looks. canEat
+    // only says the slot holds food, so the full-health guard lives here.
+    if (!creative && sel !== null) {
       const item = items.get(sel.item);
-      // canEat only says the slot holds food, so the full-health guard lives here.
       if (item !== null && item.kind === 'food' && VX.vitals.canEat(inv, slot) &&
           vit.health < items.MAX_HEALTH) {
         VX.inventory.takeOne(inv, slot);
@@ -386,6 +383,9 @@
         return true;
       }
     }
+    const aim = VX.physics.raycast(world, player, REACH);
+    if (aim === null) return false;
+    if (creative) return placeAt(aim, ui.selected, false);
     if (world.getBlock(aim.x, aim.y, aim.z) === blocks.WORKBENCH) {
       setWorkbenchScreen(true);
       return true;
