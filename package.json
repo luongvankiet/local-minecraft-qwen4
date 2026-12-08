@@ -1,0 +1,9 @@
+{
+  "name": "loamlands",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Loamlands, an original browser voxel sandbox",
+  "scripts": {
+    "test": "node --test tests/"
+  }
+}
