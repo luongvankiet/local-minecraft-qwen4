@@ -175,7 +175,10 @@ The `World` object returned by `create`:
 - `ensureChunk(cx, cz)` -> `Uint8Array`. Generates the chunk with `generateChunk` if not loaded, applies every
   entry of `edits` whose coordinates fall in this chunk, stores it, returns it.
 - `getBlock(x, y, z)` -> int. Ensures the chunk containing `(x, z)` then reads it. `y < 0` or `y >= WORLD_HEIGHT`
-  returns `0` (air). Never throws for any integer coordinates.
+  returns `0` (air). Never throws for any integer coordinates. Repeated reads must be cheap: the mesher calls
+  `getBlock` several hundred thousand times per chunk, so within one chunk the read path must not build key
+  strings, allocate objects or arrays, or do any other per-call work beyond the block lookup. The implementation
+  is free to choose how (caching, index arithmetic, ...); only this requirement is fixed.
 - `setBlock(x, y, z, id)` -> bool. `id` must be a table id and different from the current block, otherwise returns
   `false`. Otherwise writes the block (ensuring the chunk), records the edit in `edits`, returns `true`. Edits
   survive `unloadChunk`: a regenerated chunk replays them.
@@ -222,12 +225,13 @@ Never mutates the world. Deterministic: the same world state produces byte-ident
 
 Face emission rules:
 
-- Opaque block: a face is emitted when the neighbouring block is transparent (air, leaves, water), i.e. not opaque.
-  A neighbour with `y < 0` counts as opaque (no faces at the world bottom); a neighbour with `y >= WORLD_HEIGHT`
-  counts as air (top faces are emitted).
-- Water: a face is emitted only when the neighbour is air. The top face (neighbour above is air) is lowered to
-  `y + 0.875`. Side and bottom faces are full height. Water goes into the `water` mesh, everything else into
-  `opaque`.
+- Non-water block: a face is emitted when the neighbouring block satisfies `VX.blocks.isTransparent(id)` — air,
+  leaves and water all qualify, so a face between two leaves IS emitted. A neighbour with `y < 0` counts as
+  opaque (no faces at the world bottom); a neighbour with `y >= WORLD_HEIGHT` counts as air (top faces are
+  emitted).
+- Water: a face is emitted only when the neighbour satisfies `VX.blocks.isAir(id)`. The top face (neighbour above
+  is air) is lowered to `y + 0.875`. Side and bottom faces are full height. Water goes into the `water` mesh,
+  everything else into `opaque`.
 - Base colour for a face: `colors.top` for faceIndex 0, `colors.bottom` for faceIndex 1, `colors.side` otherwise.
 
 Shading (baked into `colors`):
@@ -237,7 +241,8 @@ Shading (baked into `colors`):
   tangent axes of the face. A vertex sits at tangent coordinates `(tu, tv)`, each 0 or 1, relative to the block
   origin along `u` and `v`. Set `du = tu === 1 ? +1 : -1` and `dv = tv === 1 ? +1 : -1`. Sample
   `side1 = N + du` along `u`, `side2 = N + dv` along `v`, `cornerBlock = N + du + dv` (unit steps); each sample
-  counts 1 when that block is opaque, else 0.
+  counts 1 when that block is opaque, meaning `VX.blocks.isSolid(id) && !VX.blocks.isTransparent(id)`. Air,
+  leaves and water never count, so leaves do not darken corners.
   `ao = (side1 && side2) ? 0 : 3 - side1 - side2 - cornerBlock`.
   Brightness by ao: `[0.5, 0.72, 0.87, 1.0][ao]`. Samples with `y < 0` count as opaque, `y >= WORLD_HEIGHT` as air.
 - Variation: `var = hashInt(x, y, z, faceIndex) % 13 - 6`, an integer in -6..+6, where `hashInt` is any
@@ -246,8 +251,9 @@ Shading (baked into `colors`):
 - Final colour per channel: `clamp(Math.round(base * faceShade * aoBrightness) + var, 0, 255)`.
 
 Tests must cover (a stub `world` object with only `getBlock` is enough): a lone block in air produces 6 faces,
-24 vertices, 12 indices; two adjacent blocks produce 10 faces; hidden faces are removed; the world bottom emits no
-faces; water top faces sit at 0.875; output is byte-identical across two calls.
+24 vertices, 12 indices; two adjacent blocks produce 10 faces; two adjacent leaves emit the faces between them;
+hidden faces are removed; the world bottom emits no faces; water top faces sit at 0.875; output is byte-identical
+across two calls.
 
 ## Part 3: physics
 
@@ -329,8 +335,11 @@ Behaviour:
 - Camera: perspective projection, 70 degree vertical field of view, near 0.1, far 200; view matrix from camera
   yaw/pitch.
 - Opaque pass: depth test on, back-face culling on with CCW front faces (mesh winding is already CCW-outward).
-  Each chunk is drawn translated by `(cx * 16, 0, cz * 16)`. GL buffers are cached per mesh object (for example
-  a `WeakMap`) so unchanged meshes are not re-uploaded every frame.
+  Each chunk is drawn translated by `(cx * 16, 0, cz * 16)`. GL buffers are cached per mesh object (for example a
+  `Map` keyed by the mesh object) so unchanged meshes are not re-uploaded every frame.
+- Buffer cleanup: at the end of `drawFrame`, delete the GL objects of every cached mesh that is not present in
+  this frame's `frame.chunks` and drop it from the cache. Chunk unloading and edit invalidation remove meshes from
+  `frame.chunks`, so walking and editing must not leak GPU memory.
 - Water pass: after opaque, blending `SRC_ALPHA, ONE_MINUS_SRC_ALPHA`, alpha 0.7, depth mask off, same culling.
 - Outline: when `outline` is not null, draw the 12 edges of the unit cube at `(x, y, z)`, scaled by 1.002 about
   its centre, colour `(0.04, 0.04, 0.04)`, depth test on, drawn last.
@@ -394,8 +403,12 @@ Behaviour:
 - Wheel over the canvas: `deltaY > 0` selects the next slot, `< 0` the previous one, wrapping, via `setSelected`
   and `onSelect`; call `preventDefault`.
 - Starting: a click on `#start-screen` calls `setPlaying(true)` then `onStart()`, then tries
-  `canvas.requestPointerLock()`. When `location.search` contains `nolock=1`, or `requestPointerLock` is missing or
-  throws, the game runs in drag mode instead.
+  `canvas.requestPointerLock()`. The game runs in drag mode when `location.search` contains `nolock=1`, when
+  `requestPointerLock` is missing, or when the lock is refused: the call throws, the promise it returns rejects,
+  or a `pointerlockerror` event fires.
+- Losing the lock: when `pointerlockchange` reports the canvas is no longer `document.pointerLockElement` while
+  the game is playing (Escape), ui falls back to drag mode without showing the start screen; look, dig and place
+  continue under the drag rules below.
 - Pointer-lock mode: `mousemove` deltas (`movementX`, `movementY`) go to `onLook(dx, dy)` per event. `mousedown`:
   button 0 -> `onDig()`, button 2 -> `onPlace()`.
 - Drag mode: `mousedown` on the canvas records the position and a movement total; `mousemove` while held sends the
@@ -403,9 +416,11 @@ Behaviour:
   `onPlace()` (button 2).
 - `contextmenu` on the canvas is always prevented.
 - Sensitivity is applied by Part 6, not here: `onLook` receives raw pixels.
-- `src/ui.css` styles the crosshair (centred on the canvas), the hotbar (nine cells bottom-centre, selected cell
-  highlighted), the info line (top-left), and the start screen (full-screen panel over the canvas). The page stays
-  usable without it, but the part must ship it.
+- `src/ui.css` makes the page fill the window with no margins and no scrollbars (`html, body` margin 0,
+  `overflow: hidden`) and the canvas a block element filling the viewport (100% width and height). It also styles
+  the crosshair (centred on the canvas), the hotbar (nine cells bottom-centre, selected cell highlighted), the
+  info line (top-left), and the start screen (full-screen panel over the canvas). The page stays usable without
+  it, but the part must ship it.
 
 `tests/ui.test.js` is a smoke test only: require the file, assert `VX.ui` exists and `create` is a function. It
 never touches the DOM. Input behaviour is exercised by the integrator in the browser.
@@ -428,6 +443,7 @@ own beyond the ordering and budgets below. `src/main.js` runs at load: its scrip
 5. `onLook(dx, dy)`: `player.yaw -= dx * 0.0025`; `player.pitch -= dy * 0.0025`, clamped to `+/- (pi/2 - 0.02)`.
 6. `onFlyToggle()`: `player.flying = !player.flying`; when enabling, `player.vy = 0`.
 7. Window `resize`: set `canvas.width/height` to `clientWidth/clientHeight`, then `renderer.resize` with the same.
+8. Run that sizing once at startup, before the first frame, so `drawFrame` never runs on an unsized canvas.
 
 ### Each frame (requestAnimationFrame)
 
@@ -451,6 +467,10 @@ own beyond the ordering and budgets below. `src/main.js` runs at load: its scrip
    - `onPlace()`: with an aim, target = block + normal; `id = VX.blocks.HOTBAR[ui.selected]`; do nothing when the
      target cube intersects the player AABB (a block is never placed inside the player); otherwise
      `world.setBlock(target, id)` then `world.saveEdits()`.
+   - Mesh invalidation: when `world.setBlock` returns `true` for a block at `(x, y, z)`, delete the `meshCache`
+     entry for chunk `(chunkIndex(x), chunkIndex(z))` and for all eight neighbouring chunks, diagonals included:
+     face emission and corner darkening read blocks one step across a chunk border. Entries that are not loaded
+     are skipped. Without this a dug or placed block would never show.
    - `onReset()`: `world.resetEdits()` and clear `meshCache` entirely (chunks regenerate as pure terrain).
 
 ### VX.debug (exact functions)
@@ -461,8 +481,9 @@ own beyond the ordering and budgets below. `src/main.js` runs at load: its scrip
 - `VX.debug.stepTime(seconds)` -> void. Advances `state.time` by `seconds`, wrapped.
 - `VX.debug.setPosition(x, y, z)` -> void. Sets the player position, zeroes velocities.
 - `VX.debug.setLook(yaw, pitch)` -> void. Sets the player angles.
-- `VX.debug.dig()` -> bool. Digs the aimed block now; true when a block was removed.
-- `VX.debug.place()` -> bool. Places the selected block at the aim; false when there is no aim or the target is
+- `VX.debug.dig()` -> bool. Calls the `onDig` handler above, so it invalidates meshes the same way; true when a
+  block was removed.
+- `VX.debug.place()` -> bool. Calls the `onPlace` handler above; false when there is no aim or the target is
   inside the player.
 - `VX.debug.resetEdits()` -> void. Same as `onReset`.
 
