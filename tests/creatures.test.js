@@ -443,15 +443,75 @@ test('a chasing murk never crosses a long wall and slides one way only', () => {
   assert.ok(distXZ(murk.x, murk.z, player.x, player.z) > 1, 'kept out');
 });
 
-test('a roof slab keeps a chasing murk out', () => {
+test('a ceiling too low for the creature stops it', () => {
+  // A slab one block above the floor: a cow (1.4 tall) cannot pass under,
+  // a murk (0.95) fits through the one-block gap.
   const world = flatWorld();
   fill(world, -10, 10, 4, 5, GROUND_TOP + 1, GROUND_TOP + 1, blocks.STONE);
-  const player = playerAt(0.5, 7.5);
+  const player = playerAt(0.5, 15.5); // south of the slab, inside the murk's aggro range
   const manager = creatures.create();
-  const murk = makeCreature('murk', 1, 0.5, 2.5);
+  const cow = makeCreature('cow', 1, 0.5, 2.5);
+  manager.list.push(cow);
+  for (let i = 0; i < 2 * 60; i++) {
+    cow.yaw = Math.PI; // face south, toward the slab
+    cow.dirTimer = 99;
+    creatures.step(manager, world, player, 1 / 60, DAY, core.mulberry32(81));
+  }
+  assert.ok(cow.z + 0.3 < 4, 'the cow stopped before the slab: z = ' + cow.z);
+
+  const manager2 = creatures.create();
+  const murk = makeCreature('murk', 2, 0.5, 2.5);
+  manager2.list.push(murk);
+  for (let i = 0; i < 2 * 60; i++) creatures.step(manager2, world, player, 1 / 60, NIGHT, core.mulberry32(82));
+  assert.ok(murk.z > 5.5, 'the murk walked under the slab: z = ' + murk.z);
+});
+
+test('creatures walk under a canopy that leaves room for their height', () => {
+  const world = makeWorld();
+  fill(world, -12, 12, -12, 12, 0, GROUND_TOP - 1, blocks.STONE); // floor, top 10
+  fill(world, -12, 12, -12, 12, GROUND_TOP + 2, GROUND_TOP + 3, blocks.LEAVES); // canopy two blocks up
+  const player = playerAt(0.5, 40.5); // far away
+  const manager = creatures.create();
+  const cow = makeCreature('cow', 1, 0.5, 0.5);
+  manager.list.push(cow);
+  for (let i = 0; i < 10 * 60; i++) {
+    cow.yaw = 0; // face north
+    cow.dirTimer = 99;
+    creatures.step(manager, world, player, 1 / 60, DAY, core.mulberry32(141));
+  }
+  assert.ok(cow.z < -3, 'the cow walked under the canopy: z = ' + cow.z);
+  assert.strictEqual(cow.y, GROUND_TOP, 'feet stay on the floor');
+});
+
+test('a creature steps up one block when the canopy leaves headroom', () => {
+  const world = makeWorld();
+  fill(world, -12, 12, -12, 2, 0, GROUND_TOP - 1, blocks.STONE); // low floor, top 10
+  fill(world, -12, 12, 3, 12, 0, GROUND_TOP, blocks.STONE); // one block higher, top 11
+  fill(world, -12, 12, -12, 12, GROUND_TOP + 3, GROUND_TOP + 4, blocks.LEAVES); // canopy
+  const player = playerAt(0.5, 8.5, GROUND_TOP + 1);
+  const manager = creatures.create();
+  const murk = makeCreature('murk', 1, 0.5, 1.5);
   manager.list.push(murk);
-  for (let i = 0; i < 3 * 60; i++) creatures.step(manager, world, player, 1 / 60, NIGHT, core.mulberry32(81));
-  assert.ok(murk.z + 0.3 < 4, 'the murk stopped before the roofed strip: z = ' + murk.z);
+  for (let i = 0; i < 2 * 60; i++) creatures.step(manager, world, player, 1 / 60, NIGHT, core.mulberry32(151));
+  assert.ok(murk.z > 3.5, 'the murk got over the step: z = ' + murk.z);
+  assert.strictEqual(murk.y, GROUND_TOP + 1, 'feet on the higher floor');
+});
+
+test('creatures spawn on the ground, never on trees', () => {
+  const world = makeWorld();
+  fill(world, -40, 40, -40, 40, 0, GROUND_TOP - 1, blocks.STONE); // floor, top 10
+  fill(world, -40, 40, -40, 40, GROUND_TOP + 3, GROUND_TOP + 4, blocks.LEAVES); // canopy with room below
+  fill(world, 20, 20, 20, 20, GROUND_TOP, GROUND_TOP + 2, blocks.WOOD); // trunk through the canopy
+  const player = playerAt(0.5, 0.5);
+  const manager = creatures.create();
+  const rand = core.mulberry32(161);
+  for (let i = 0; i < 4000; i++) creatures.trySpawn(manager, world, player, NIGHT, rand, 1 / 60);
+  assert.ok(manager.list.length > 0, 'creatures spawn under a canopy with room below');
+  for (const c of manager.list) {
+    const below = world.getBlock(Math.floor(c.x), c.y - 1, Math.floor(c.z));
+    assert.ok(below !== blocks.LEAVES && below !== blocks.WOOD, 'spawned on a tree');
+    assert.strictEqual(c.y, GROUND_TOP, 'spawned on the floor');
+  }
 });
 
 test('land creatures never walk into water', () => {
