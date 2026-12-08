@@ -13,6 +13,10 @@
   const WATER_SPEED = 2.2;
   const SWIM_SPEED = 3.5;
   const MAX_SUBSTEP = 1 / 30;
+  // Overlaps thinner than this count as touching, not penetration: a clamped
+  // AABB edge can sit one ulp past a face, and treating that as solid makes
+  // later axis moves clamp against the wall and throw the player up it.
+  const TOUCH_EPS = 1e-9;
 
   function createPlayer(x, y, z) {
     return {
@@ -50,7 +54,9 @@
       for (let by = y0; by <= y1; by++) {
         for (let bz = z0; bz <= z1; bz++) {
           if (!VX.blocks.isSolid(world.getBlock(bx, by, bz))) continue;
-          if (!(minX < bx + 1 && maxX > bx && minY < by + 1 && maxY > by && minZ < bz + 1 && maxZ > bz)) continue;
+          if (!(minX < bx + 1 - TOUCH_EPS && maxX > bx + TOUCH_EPS &&
+                minY < by + 1 - TOUCH_EPS && maxY > by + TOUCH_EPS &&
+                minZ < bz + 1 - TOUCH_EPS && maxZ > bz + TOUCH_EPS)) continue;
           blocked = true;
           if (axis === 0) {
             if (delta > 0) { if (bx < face) face = bx; } else if (bx + 1 > face) face = bx + 1;

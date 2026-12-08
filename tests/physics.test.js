@@ -116,6 +116,38 @@ test('sliding along a wall does not stick', () => {
   assert.strictEqual(p.vx, 0);
 });
 
+test('walking diagonally into a wall slides along it at every position', () => {
+  function runCase(solid, startX, startZ, yaw, along, staysOnSide) {
+    const world = {
+      getBlock(x, y, z) {
+        if (y < 0 || y >= core.WORLD_HEIGHT) return 0;
+        if (y <= 9) return 3;
+        return solid(x, z) ? 3 : 0;
+      }
+    };
+    const p = physics.createPlayer(startX, 10, startZ);
+    p.yaw = yaw;
+    const input = idleInput();
+    input.forward = true;
+    let base = 0;
+    for (let i = 0; i < 240; i++) {
+      physics.step(p, world, 1 / 60, input);
+      assert.ok(staysOnSide(p), 'player crossed the wall face');
+      if (i === 119) base = along(p);
+    }
+    assert.strictEqual(p.y, 10);
+    assert.strictEqual(p.onGround, true);
+    const slid = Math.abs(along(p) - base);
+    assert.ok(Math.abs(slid - 6.364) < 0.2, 'slid ' + slid + ' instead of about 6.364');
+  }
+  for (let W = -16; W <= 16; W++) {
+    runCase((x, z) => x >= W, W - 2.5, 0.5, -Math.PI / 4, (p) => p.z, (p) => p.x <= W - half + 1e-9);
+    runCase((x, z) => x <= W, W + 3.5, 0.5, Math.PI / 4, (p) => p.z, (p) => p.x >= W + 1 + half - 1e-9);
+    runCase((x, z) => z <= W, 0.5, W + 3.5, -Math.PI / 4, (p) => p.x, (p) => p.z >= W + 1 + half - 1e-9);
+    runCase((x, z) => z >= W, 0.5, W - 2.5, Math.PI * 0.75, (p) => p.x, (p) => p.z <= W - half + 1e-9);
+  }
+});
+
 test('walking off a ledge makes the player fall', () => {
   const world = {
     getBlock(x, y, z) {
