@@ -142,6 +142,28 @@ test('sun direction is high at noon, below the horizon at midnight, unit length'
   }
 });
 
+test('outline encloses the aimed block scaled 1.002 about its centre', () => {
+  const positions = renderer.outlinePositions();
+  const center = renderer.outlineCenter(3, 4, -5);
+  const extent = new Array(6);
+  for (let a = 0; a < 3; a++) {
+    extent[2 * a] = Infinity;
+    extent[2 * a + 1] = -Infinity;
+  }
+  for (let i = 0; i < positions.length; i += 3) {
+    for (let a = 0; a < 3; a++) {
+      const v = positions[i + a] + center[a];
+      if (v < extent[2 * a]) extent[2 * a] = v;
+      if (v > extent[2 * a + 1]) extent[2 * a + 1] = v;
+    }
+  }
+  assertClose(extent, [
+    3 - 0.001, 3 + 1.001,
+    4 - 0.001, 4 + 1.001,
+    -5 - 0.001, -5 + 1.001
+  ], 1e-6);
+});
+
 test('day, sky and sun curves are continuous across the whole cycle', () => {
   const step = 0.001;
   let prevDay = renderer.daylight(0);

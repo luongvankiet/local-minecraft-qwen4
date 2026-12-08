@@ -167,6 +167,10 @@ void main() {
     return m;
   }
 
+  function outlineCenter(x, y, z) {
+    return [x + 0.5, y + 0.5, z + 0.5];
+  }
+
   function outlinePositions() {
     const h = 0.5 * OUTLINE_SCALE;
     const corners = [
@@ -352,10 +356,11 @@ void main() {
 
       if (frame.outline) {
         const o = frame.outline;
+        const center = outlineCenter(o.x, o.y, o.z);
         gl.useProgram(lineProgram);
         gl.uniformMatrix4fv(lu.uProj, false, proj);
         gl.uniformMatrix4fv(lu.uView, false, view);
-        gl.uniform3f(lu.uOffset, o.x, o.y, o.z);
+        gl.uniform3f(lu.uOffset, center[0], center[1], center[2]);
         gl.uniform3f(lu.uColor, OUTLINE_COLOR[0], OUTLINE_COLOR[1], OUTLINE_COLOR[2]);
         gl.bindVertexArray(outlineVao);
         gl.drawArrays(gl.LINES, 0, 24);
@@ -389,6 +394,8 @@ void main() {
     perspective,
     daylight,
     skyColor,
-    sunDirection
+    sunDirection,
+    outlineCenter,
+    outlinePositions
   };
 })();
