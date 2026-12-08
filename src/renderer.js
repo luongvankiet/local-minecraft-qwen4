@@ -13,6 +13,7 @@
   const OUTLINE_SCALE = 1.002;
   const OUTLINE_COLOR = [0.04, 0.04, 0.04];
   const DAMAGE_COLOR = [0.02, 0.02, 0.03];
+  const DAMAGE_ALPHA = 0.75;
 
   const DAY_SKY = [0.53, 0.81, 0.92];
   const NIGHT_SKY = [0.03, 0.04, 0.08];
@@ -155,9 +156,10 @@ void main() {
   const LINE_FRAG = `#version 300 es
 precision highp float;
 uniform vec3 uColor;
+uniform float uAlpha;
 out vec4 fragColor;
 void main() {
-  fragColor = vec4(uColor, 1.0);
+  fragColor = vec4(uColor, uAlpha);
 }
 `;
 
@@ -501,7 +503,7 @@ void main() {
       'uSunDir', 'uMoonDir', 'uNight'
     ]);
     const skyA = attributeMap(gl, skyProgram, ['aPos']);
-    const lu = uniformMap(gl, lineProgram, ['uProj', 'uView', 'uOffset', 'uColor', 'uScale']);
+    const lu = uniformMap(gl, lineProgram, ['uProj', 'uView', 'uOffset', 'uColor', 'uScale', 'uAlpha']);
     const la = attributeMap(gl, lineProgram, ['aPosition']);
 
     const skyVao = gl.createVertexArray();
@@ -691,20 +693,22 @@ void main() {
         gl.uniform3f(lu.uOffset, center[0], center[1], center[2]);
         gl.uniform1f(lu.uScale, 1);
         gl.uniform3f(lu.uColor, OUTLINE_COLOR[0], OUTLINE_COLOR[1], OUTLINE_COLOR[2]);
+        gl.uniform1f(lu.uAlpha, 1);
         gl.bindVertexArray(outlineVao);
         gl.drawArrays(gl.LINES, 0, 24);
 
         const progress = o.progress === undefined ? 0 : o.progress;
-        const scale = damageScale(progress);
-        if (scale > 0) {
-          gl.uniform1f(lu.uScale, scale);
+        if (progress > 0) {
+          gl.uniform1f(lu.uScale, OUTLINE_SCALE);
           gl.uniform3f(lu.uColor, DAMAGE_COLOR[0], DAMAGE_COLOR[1], DAMAGE_COLOR[2]);
-          gl.disable(gl.DEPTH_TEST);
+          gl.uniform1f(lu.uAlpha, DAMAGE_ALPHA * damageScale(progress));
+          gl.enable(gl.BLEND);
+          gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
           gl.depthMask(false);
           gl.bindVertexArray(overlayVao);
           gl.drawElements(gl.TRIANGLES, 36, gl.UNSIGNED_INT, 0);
-          gl.enable(gl.DEPTH_TEST);
           gl.depthMask(true);
+          gl.disable(gl.BLEND);
         }
       }
 

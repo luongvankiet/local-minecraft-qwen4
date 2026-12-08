@@ -356,7 +356,9 @@ function makeGLStandIn() {
     vaoElement: new Map(),
     currentVAO: null,
     boundArray: null,
-    boundElement: null
+    boundElement: null,
+    state: { depthTest: false, blend: false, depthMask: true },
+    uniforms: {}
   };
   let bit = 0;
   for (const name of names) gl[name] = 1 << bit++;
@@ -402,15 +404,25 @@ function makeGLStandIn() {
   gl.viewport = () => {};
   gl.clearColor = () => {};
   gl.clear = () => {};
-  gl.enable = () => {};
-  gl.disable = () => {};
+  gl.enable = (what) => {
+    if (what === gl.DEPTH_TEST) gl.state.depthTest = true;
+    if (what === gl.BLEND) gl.state.blend = true;
+  };
+  gl.disable = (what) => {
+    if (what === gl.DEPTH_TEST) gl.state.depthTest = false;
+    if (what === gl.BLEND) gl.state.blend = false;
+  };
   gl.cullFace = () => {};
   gl.frontFace = () => {};
   gl.useProgram = () => {};
   gl.uniformMatrix4fv = () => {};
   gl.uniform3f = () => {};
-  gl.uniform1f = () => {};
-  gl.depthMask = () => {};
+  gl.uniform1f = (location, value) => {
+    if (location && location.name) gl.uniforms[location.name] = value;
+  };
+  gl.depthMask = (flag) => {
+    gl.state.depthMask = flag;
+  };
   gl.blendFunc = () => {};
   gl.drawArrays = () => {};
   gl.drawElements = (mode, count, type, offset) => {
@@ -418,7 +430,12 @@ function makeGLStandIn() {
     gl.draws.push({
       count,
       bytes: buffer === undefined ? 0 : gl.bufferBytes.get(buffer) || 0,
-      contents: buffer === undefined ? null : gl.bufferContents.get(buffer) || null
+      contents: buffer === undefined ? null : gl.bufferContents.get(buffer) || null,
+      depthTest: gl.state.depthTest,
+      blend: gl.state.blend,
+      depthMask: gl.state.depthMask,
+      scale: gl.uniforms.uScale,
+      alpha: gl.uniforms.uAlpha
     });
   };
   return gl;
@@ -485,4 +502,65 @@ test('every drawElements finds its own mesh element buffer in both views', () =>
       }
     }
   }
+});
+
+test('harvest damage overlay darkens the whole aimed block and respects depth', () => {
+  const gl = makeGLStandIn();
+  const instance = renderer.create({ getContext: () => gl, width: 800, height: 600 });
+
+  function mesh(indices, verts) {
+    return {
+      positions: new Float32Array(verts * 3),
+      normals: new Float32Array(verts * 3),
+      colors: new Uint8Array(verts * 3),
+      indices: Uint32Array.from(indices)
+    };
+  }
+
+  const chunk = { cx: 0, cz: 0, mesh: { opaque: mesh([0, 1, 2, 0, 2, 3], 4), water: mesh([4, 5, 6, 4, 6, 7], 8) } };
+  const held = mesh([8, 9, 10, 8, 10, 9, 11, 10, 9, 11, 9, 8], 12);
+
+  const alphas = [];
+  for (const progress of [0.1, 0.5, 1]) {
+    gl.draws.length = 0;
+    instance.drawFrame({
+      time: 0.3,
+      camera: { x: 8.5, y: 30.6, z: 8.5, yaw: 0.4, pitch: -0.2 },
+      chunks: [chunk],
+      outline: { x: 8, y: 29, z: 5, progress }
+    });
+    const overlay = gl.draws.find((d) => d.count === 36);
+    assert.ok(overlay, 'overlay drawn for progress ' + progress);
+    assert.ok(overlay.depthTest, 'overlay respects depth: depth test on');
+    assert.ok(overlay.blend, 'overlay is translucent: blending on');
+    assert.strictEqual(overlay.depthMask, false, 'overlay never writes depth');
+    assert.ok(Math.abs(overlay.scale - 1.002) <= 1e-12, 'overlay covers the full block');
+    alphas.push(overlay.alpha);
+  }
+  assert.ok(alphas[0] < 0.15, 'barely visible at 0.1');
+  assert.ok(alphas[1] > 0.25, 'clearly visible at 0.5');
+  assert.ok(alphas[0] < alphas[1] && alphas[1] < alphas[2], 'strength grows with progress');
+  assert.ok(alphas[2] >= 0.5 && alphas[2] <= 0.85, 'strong at 1 but the block colour shows');
+
+  gl.draws.length = 0;
+  instance.drawFrame({
+    time: 0.3,
+    camera: { x: 8.5, y: 30.6, z: 8.5, yaw: 0.4, pitch: -0.2 },
+    chunks: [chunk],
+    outline: { x: 8, y: 29, z: 5, progress: 0.5 },
+    held: { mesh: held, swing: 0.4 }
+  });
+  const heldDraw = gl.draws.find((d) => d.count === 12);
+  assert.ok(heldDraw, 'held item still drawn');
+  assert.strictEqual(heldDraw.blend, false, 'blending restored for the held item');
+  assert.strictEqual(heldDraw.depthMask, true, 'depth mask restored for the held item');
+
+  gl.draws.length = 0;
+  instance.drawFrame({
+    time: 0.3,
+    camera: { x: 8.5, y: 30.6, z: 8.5, yaw: 0.4, pitch: -0.2 },
+    chunks: [chunk],
+    outline: { x: 8, y: 29, z: 5 }
+  });
+  assert.strictEqual(gl.draws.find((d) => d.count === 36), undefined, 'nothing extra without progress');
 });
