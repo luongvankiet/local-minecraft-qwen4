@@ -82,6 +82,27 @@ test('slotClick keeps the first slot selected, pairs the next and clears on the 
   assert.deepStrictEqual(ui.slotClick(5, 12), { selected: null, from: 5, to: 12 });
 });
 
+test('pipStates marks each of the ten pips full, half or empty', () => {
+  const ui = globalThis.VX.ui;
+  assert.deepStrictEqual(ui.pipStates(20), new Array(10).fill('full'));
+  assert.deepStrictEqual(ui.pipStates(15), [
+    'full', 'full', 'full', 'full', 'full', 'full', 'full', 'half', 'empty', 'empty'
+  ]);
+  assert.deepStrictEqual(ui.pipStates(3), [
+    'full', 'half', 'empty', 'empty', 'empty', 'empty', 'empty', 'empty', 'empty', 'empty'
+  ]);
+  assert.deepStrictEqual(ui.pipStates(0), new Array(10).fill('empty'));
+});
+
+test('the wear bar colour and width follow the wear fraction', () => {
+  const ui = globalThis.VX.ui;
+  assert.strictEqual(ui.wearWidth(1), 1);
+  assert.strictEqual(ui.wearWidth(0.5), 0.5);
+  assert.strictEqual(ui.wearColor(1), 'hsl(110, 70%, 46%)');
+  assert.strictEqual(ui.wearColor(0.5), 'hsl(55, 70%, 46%)');
+  assert.strictEqual(ui.wearColor(0), 'hsl(0, 70%, 46%)');
+});
+
 test('recipeCards lists one station with have/need counts and affordability', () => {
   const ui = globalThis.VX.ui;
   const recipes = globalThis.VX.items.RECIPES;

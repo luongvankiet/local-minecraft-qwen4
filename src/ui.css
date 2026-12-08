@@ -11,6 +11,12 @@ body {
   user-select: none;
 }
 
+:root {
+  --slot-size: min(56px, calc((100vw - 64px) / 9));
+  --hotbar-width: calc(var(--slot-size) * 9 + 32px);
+  --bag-slot-size: min(44px, calc((100vw - 160px) / 9));
+}
+
 #canvas {
   display: block;
   width: 100%;
@@ -63,7 +69,7 @@ body {
   bottom: 18px;
   transform: translateX(-50%);
   display: flex;
-  gap: 6px;
+  gap: 2px;
   padding: 8px;
   border-radius: 12px;
   background: rgba(12, 16, 20, 0.55);
@@ -75,34 +81,38 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 46px;
-  height: 46px;
-  border-radius: 8px;
-  box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.18),
-    inset 0 -10px 14px rgba(0, 0, 0, 0.22);
-  transition: transform 0.08s ease-out, box-shadow 0.08s ease-out;
+  box-sizing: border-box;
+  width: var(--slot-size);
+  aspect-ratio: 1;
+  border-radius: 0;
+  background: rgba(10, 14, 18, 0.55);
+  border: 2px solid rgba(232, 236, 239, 0.28);
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.5);
 }
 
 #hotbar .slot.selected {
-  transform: translateY(-2px) scale(1.14);
+  border-color: rgba(255, 255, 255, 0.95);
   box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.35),
-    0 0 0 2px #ffffff,
-    0 6px 14px rgba(0, 0, 0, 0.45);
+    0 0 0 3px rgba(255, 255, 255, 0.9),
+    inset 0 2px 6px rgba(0, 0, 0, 0.5);
+  z-index: 2;
 }
 
 #hotbar .slot-name {
   position: absolute;
-  left: 50%;
-  bottom: calc(100% + 8px);
-  transform: translateX(-50%);
-  padding: 3px 10px;
-  border-radius: 999px;
+  left: 0;
+  bottom: calc(100% + 24px);
+  padding: 2px 9px;
+  border-radius: 4px;
   background: rgba(12, 16, 20, 0.65);
-  font-size: 13px;
+  font-size: 12px;
   letter-spacing: 0.04em;
   white-space: nowrap;
+  transition: opacity 0.5s ease-out;
+}
+
+#hotbar .slot-name.faded {
+  opacity: 0;
 }
 
 #info {
@@ -170,42 +180,50 @@ body {
   font-size: 13px;
   letter-spacing: 0.05em;
 }
-.slot-icon svg {
-  display: block;
-  width: 32px;
-  height: 32px;
+.slot-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 70%;
+  height: 70%;
 }
 
-#hotbar .slot-icon svg {
-  width: 34px;
-  height: 34px;
+.slot-icon svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+  shape-rendering: crispEdges;
+}
+
+#hotbar .slot-icon {
+  width: 74%;
+  height: 74%;
 }
 
 .slot-count {
   position: absolute;
   right: 4px;
   bottom: 3px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   color: #ffffff;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
 }
 
 .wear-bar {
   position: absolute;
-  left: 6px;
-  right: 6px;
+  left: 4px;
+  right: 4px;
   bottom: 4px;
   height: 3px;
-  border-radius: 2px;
-  background: rgba(0, 0, 0, 0.5);
+  background: rgba(0, 0, 0, 0.55);
   overflow: hidden;
 }
 
 .wear-fill {
   display: block;
   height: 100%;
-  background: #8fbf6f;
 }
 
 #progress-ring {
@@ -238,29 +256,39 @@ body {
 
 #health-bar {
   position: absolute;
-  left: 50%;
-  bottom: 118px;
-  transform: translateX(-50%);
-  width: 220px;
-  height: 12px;
-  border-radius: 999px;
-  background: rgba(12, 16, 20, 0.55);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
-  overflow: hidden;
+  left: calc(50% - var(--hotbar-width) / 2);
+  bottom: calc(40px + var(--slot-size));
+  display: flex;
+  gap: 2px;
 }
 
-.health-fill {
-  height: 100%;
+.pip {
+  width: 14px;
+  height: 14px;
+}
+
+.pip svg {
+  display: block;
   width: 100%;
-  border-radius: 999px;
-  background: hsl(110, 62%, 46%);
-  transition: width 0.15s ease-out;
+  height: 100%;
+  image-rendering: pixelated;
+  shape-rendering: crispEdges;
+}
+
+#health-bar.low {
+  animation: pip-shake 0.35s linear infinite;
+}
+
+@keyframes pip-shake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-1px); }
+  75% { transform: translateX(1px); }
 }
 
 #pickup-note {
   position: absolute;
   left: 50%;
-  bottom: 140px;
+  bottom: calc(80px + var(--slot-size));
   transform: translateX(-50%);
   padding: 3px 12px;
   border-radius: 999px;
@@ -328,6 +356,7 @@ body {
 
 .screen-body {
   display: flex;
+  flex-wrap: wrap;
   gap: 26px;
   align-items: flex-start;
   margin-top: 16px;
@@ -335,8 +364,8 @@ body {
 
 .slot-grid {
   display: grid;
-  grid-template-columns: repeat(9, 44px);
-  gap: 6px;
+  grid-template-columns: repeat(9, var(--bag-slot-size));
+  gap: 2px;
 }
 
 .bag-slot {
@@ -344,22 +373,26 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 44px;
-  height: 44px;
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.05);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+  box-sizing: border-box;
+  width: var(--bag-slot-size);
+  aspect-ratio: 1;
+  border-radius: 0;
+  background: rgba(10, 14, 18, 0.55);
+  border: 2px solid rgba(232, 236, 239, 0.28);
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.5);
   cursor: pointer;
 }
 
 .bag-slot.hotbar-row {
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.3);
+  border-color: rgba(232, 236, 239, 0.55);
 }
 
 .bag-slot.picked {
+  border-color: rgba(255, 255, 255, 0.95);
   box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.3),
-    0 0 0 2px #ffffff;
+    0 0 0 3px rgba(255, 255, 255, 0.9),
+    inset 0 2px 6px rgba(0, 0, 0, 0.5);
+  z-index: 2;
 }
 
 .recipe-list {
@@ -403,6 +436,8 @@ body {
   display: block;
   width: 28px;
   height: 28px;
+  image-rendering: pixelated;
+  shape-rendering: crispEdges;
 }
 
 .card-name {
@@ -434,6 +469,8 @@ body {
   display: block;
   width: 18px;
   height: 18px;
+  image-rendering: pixelated;
+  shape-rendering: crispEdges;
 }
 
 .need-count {
