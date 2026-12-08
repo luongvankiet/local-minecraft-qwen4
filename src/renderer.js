@@ -20,7 +20,7 @@
   const DAY_ZENITH = [0.16, 0.42, 0.82];
   const NIGHT_ZENITH = [0.01, 0.015, 0.04];
   const DUSK_ZENITH = [0.42, 0.26, 0.48];
-  const NIGHT_DAYLIGHT = 0.32;
+  const NIGHT_DAYLIGHT = 0.49;
   const SUN_TILT_Z = 0.45;
 
   const SWING_ANGLE = 1.0;
@@ -57,6 +57,7 @@ in vec3 vColor;
 uniform vec3 uCamPos;
 uniform vec3 uSunDir;
 uniform float uDaylight;
+uniform float uNight;
 uniform vec3 uTint;
 uniform vec3 uFogColor;
 uniform float uFogNear;
@@ -65,8 +66,10 @@ uniform float uOpacity;
 out vec4 fragColor;
 void main() {
   vec3 n = normalize(vNormal);
-  float sun = max(dot(n, uSunDir), 0.0);
-  float dirLight = 0.6 + 0.4 * sun;
+  float rawDot = dot(n, uSunDir);
+  float sunLight = 0.6 + 0.4 * max(rawDot, 0.0);
+  float moonLight = 0.6 + 0.4 * max(-rawDot, 0.0);
+  float dirLight = mix(sunLight, moonLight, uNight);
   float vertical = 1.0 - abs(n.y);
   float faceLight = mix(dirLight, 1.0, vertical);
   vec3 rgb = vColor * (uDaylight * faceLight) * uTint;
@@ -240,10 +243,17 @@ void main() {
     const w = Math.max(0, 1 - Math.abs(elev) / 0.22);
     const warm = w * w;
     return [
-      core.clamp(1 - 0.22 * night + 0.20 * warm, 0, 1),
-      core.clamp(1 - 0.12 * night - 0.04 * warm, 0, 1),
+      core.clamp(1 - 0.15 * night + 0.20 * warm, 0, 1),
+      core.clamp(1 - 0.08 * night - 0.04 * warm, 0, 1),
       core.clamp(1 - 0.18 * warm, 0, 1)
     ];
+  }
+
+  function faceLight(rawDot, vertical, night) {
+    const sunLight = 0.6 + 0.4 * Math.max(rawDot, 0);
+    const moonLight = 0.6 + 0.4 * Math.max(-rawDot, 0);
+    const dirLight = sunLight + (moonLight - sunLight) * night;
+    return dirLight + (1 - dirLight) * vertical;
   }
 
   function swingAngle(swing) {
@@ -451,6 +461,7 @@ void main() {
     set.data.normals = new Float32Array(set.data.vertexCap * 3);
     set.data.colors = new Uint8Array(set.data.vertexCap * 3);
     set.data.indices = new Uint32Array(set.data.indexCap);
+    gl.bindVertexArray(set.vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, set.position);
     gl.bufferData(gl.ARRAY_BUFFER, set.data.positions, gl.STATIC_DRAW);
     gl.bindBuffer(gl.ARRAY_BUFFER, set.normal);
@@ -462,6 +473,7 @@ void main() {
   }
 
   function refillMeshBuffers(gl, set, verts, idxCount) {
+    gl.bindVertexArray(set.vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, set.position);
     gl.bufferData(gl.ARRAY_BUFFER, set.data.positions.subarray(0, verts * 3), gl.STATIC_DRAW);
     gl.bindBuffer(gl.ARRAY_BUFFER, set.normal);
@@ -481,7 +493,7 @@ void main() {
     const lineProgram = createProgram(gl, LINE_VERT, LINE_FRAG);
     const tu = uniformMap(gl, terrainProgram, [
       'uProj', 'uView', 'uChunkOffset', 'uCamPos', 'uSunDir',
-      'uDaylight', 'uTint', 'uFogColor', 'uFogNear', 'uFogFar', 'uOpacity'
+      'uDaylight', 'uNight', 'uTint', 'uFogColor', 'uFogNear', 'uFogFar', 'uOpacity'
     ]);
     const ta = attributeMap(gl, terrainProgram, ['aPosition', 'aNormal', 'aColor']);
     const skyU = uniformMap(gl, skyProgram, [
@@ -583,6 +595,7 @@ void main() {
       gl.uniform3f(tu.uCamPos, cam.x, cam.y, cam.z);
       gl.uniform3f(tu.uSunDir, sun[0], sun[1], sun[2]);
       gl.uniform1f(tu.uDaylight, day);
+      gl.uniform1f(tu.uNight, night);
       gl.uniform3f(tu.uTint, tint[0], tint[1], tint[2]);
       gl.uniform3f(tu.uFogColor, sky[0], sky[1], sky[2]);
       gl.uniform1f(tu.uFogNear, FOG_NEAR);
@@ -723,15 +736,17 @@ void main() {
           heldSet.data.colors[k + 1] = mesh.colors[k + 1];
           heldSet.data.colors[k + 2] = mesh.colors[k + 2];
         }
+        for (let k = 0; k < mesh.indices.length; k++) {
+          heldSet.data.indices[k] = mesh.indices[k];
+        }
         refillMeshBuffers(gl, heldSet, verts, mesh.indices.length);
         gl.useProgram(terrainProgram);
         gl.uniform3f(tu.uChunkOffset, 0, 0, 0);
-        gl.bindVertexArray(heldSet.vao);
-        gl.disable(gl.DEPTH_TEST);
-        gl.depthMask(false);
-        gl.drawElements(gl.TRIANGLES, mesh.indices.length, gl.UNSIGNED_INT, 0);
+        gl.clear(gl.DEPTH_BUFFER_BIT);
         gl.enable(gl.DEPTH_TEST);
         gl.depthMask(true);
+        gl.bindVertexArray(heldSet.vao);
+        gl.drawElements(gl.TRIANGLES, mesh.indices.length, gl.UNSIGNED_INT, 0);
       }
 
       for (const entry of meshes) {
@@ -791,6 +806,7 @@ void main() {
     skyZenith,
     lightTint,
     nightness,
+    faceLight,
     sunDirection,
     swingAngle,
     heldOffset,
