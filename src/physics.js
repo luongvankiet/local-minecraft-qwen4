@@ -76,6 +76,24 @@
     return true;
   }
 
+  // The swim-up push for jump held outside the water branch: it runs while the
+  // feet are still in water, and while the player pushes into a bank, a solid
+  // block just ahead at the feet with liquid one block below them. This carries
+  // the feet over a bank at or one block above the water; a higher bank stays
+  // out of reach, and open water has no wall to push on, so jump only bobs at
+  // the surface.
+  function swimUp(player, world, mx, mz) {
+    const bx = Math.floor(player.x);
+    const bz = Math.floor(player.z);
+    const fy = Math.floor(player.y);
+    if (VX.blocks.isLiquid(world.getBlock(bx, fy, bz))) return true;
+    const half = VX.core.PLAYER.width / 2;
+    const wx = Math.floor(player.x + mx * (half + TOUCH_EPS));
+    const wz = Math.floor(player.z + mz * (half + TOUCH_EPS));
+    if (!VX.blocks.isSolid(world.getBlock(wx, fy, wz))) return false;
+    return VX.blocks.isLiquid(world.getBlock(bx, fy - 1, bz));
+  }
+
   function substep(player, world, dt, input) {
     player.inWater = VX.blocks.isLiquid(
       world.getBlock(Math.floor(player.x), Math.floor(player.y + 0.9), Math.floor(player.z)));
@@ -107,6 +125,8 @@
       player.vy -= WATER_GRAVITY * dt;
       if (player.vy < WATER_FALL) player.vy = WATER_FALL;
       if (input.jump) player.vy = SWIM_SPEED;
+    } else if (input.jump && swimUp(player, world, mx, mz)) {
+      player.vy = SWIM_SPEED;
     } else {
       player.vy -= GRAVITY * dt;
       if (player.vy < TERMINAL_FALL) player.vy = TERMINAL_FALL;

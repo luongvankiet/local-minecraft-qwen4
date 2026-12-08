@@ -24,6 +24,19 @@ function flatWorld(topY) {
   };
 }
 
+// A pool: stone below y = 10, water filled up to y = 12, and a bank at
+// x >= 5 whose top sits at bankTop. Mirrors the climbing probe.
+function poolWorld(bankTop) {
+  return {
+    getBlock(x, y, z) {
+      if (y < 0 || y >= core.WORLD_HEIGHT) return 0;
+      if (y < 10) return 3;
+      if (x >= 5) return y < bankTop ? 3 : 0;
+      return y < 12 ? 9 : 0;
+    }
+  };
+}
+
 test('createPlayer returns the shared player shape', () => {
   const p = physics.createPlayer(1, 2, 3);
   assert.strictEqual(p.x, 1);
@@ -217,6 +230,75 @@ test('water slows horizontal movement', () => {
   assert.ok(waterDist < landDist, 'water ' + waterDist + ' < land ' + landDist);
   assert.ok(Math.abs(waterDist - 2.2) < 1e-9);
   assert.ok(Math.abs(landDist - 4.5) < 1e-9);
+});
+
+function swimHold() {
+  const input = idleInput();
+  input.forward = true;
+  input.jump = true;
+  return input;
+}
+
+test('swimming into a bank level with the water climbs out', () => {
+  const world = poolWorld(12);
+  const p = physics.createPlayer(3.5, 10.0, 0.5);
+  p.yaw = -Math.PI / 2;
+  const hold = swimHold();
+  for (let i = 0; i < 240; i++) physics.step(p, world, 1 / 60, hold);
+  const none = idleInput();
+  for (let i = 0; i < 60; i++) physics.step(p, world, 1 / 60, none);
+  assert.ok(p.x > 5.3, 'ends past the bank edge, x = ' + p.x);
+  assert.ok(Math.abs(p.y - 12) < 0.01, 'stands at the water top, y = ' + p.y);
+  assert.strictEqual(p.onGround, true);
+});
+
+test('swimming into a bank one block above the water climbs out', () => {
+  const world = poolWorld(13);
+  const p = physics.createPlayer(3.5, 10.0, 0.5);
+  p.yaw = -Math.PI / 2;
+  const hold = swimHold();
+  for (let i = 0; i < 240; i++) physics.step(p, world, 1 / 60, hold);
+  const none = idleInput();
+  for (let i = 0; i < 60; i++) physics.step(p, world, 1 / 60, none);
+  assert.ok(p.x > 5.3, 'ends past the bank edge, x = ' + p.x);
+  assert.ok(Math.abs(p.y - 13) < 0.01, 'stands on the bank, y = ' + p.y);
+  assert.strictEqual(p.onGround, true);
+});
+
+test('a bank two blocks above the water stays out of reach', () => {
+  const world = poolWorld(14);
+  const p = physics.createPlayer(3.5, 10.0, 0.5);
+  p.yaw = -Math.PI / 2;
+  const hold = swimHold();
+  let top = p.y;
+  for (let i = 0; i < 240; i++) {
+    physics.step(p, world, 1 / 60, hold);
+    if (p.y > top) top = p.y;
+  }
+  const none = idleInput();
+  for (let i = 0; i < 60; i++) physics.step(p, world, 1 / 60, none);
+  assert.ok(top < 14, 'feet never reach the bank top, top = ' + top);
+  assert.ok(!(p.x > 5.3 && Math.abs(p.y - 14) < 0.01 && p.onGround), 'does not end up standing on the bank');
+});
+
+test('holding jump in open water bobs at the surface', () => {
+  const world = {
+    getBlock(x, y, z) {
+      if (y < 0 || y >= core.WORLD_HEIGHT) return 0;
+      if (y < 10) return 3;
+      return y < 12 ? 9 : 0;
+    }
+  };
+  const p = physics.createPlayer(1.5, 10.5, 0.5);
+  const jump = idleInput();
+  jump.jump = true;
+  let top = p.y;
+  for (let i = 0; i < 300; i++) {
+    physics.step(p, world, 1 / 60, jump);
+    if (p.y > top) top = p.y;
+  }
+  assert.ok(top >= 12, 'bobs up to the surface, top = ' + top);
+  assert.ok(top <= 12.6, 'never launched out of the water, top = ' + top);
 });
 
 test('flying moves at fly speed and ignores gravity', () => {

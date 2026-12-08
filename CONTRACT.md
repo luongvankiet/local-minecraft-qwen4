@@ -292,7 +292,12 @@ Behaviour:
   `input.sprint` sets `vy = -FLY_SPEED`, otherwise `vy = 0`.
 - Water: `inWater` is true when the block at `(floor(x), floor(y + 0.9), floor(z))` is liquid. In water: gravity
   is 7, fall speed clamped at `-4`, horizontal speed target 2.2 (sprint ignored), and `input.jump` sets
-  `vy = 3.5` (swim up). Leaving water restores normal rules.
+  `vy = 3.5` (swim up). Outside water, `input.jump` also sets `vy = 3.5` while the block at the feet
+  `(floor(x), floor(y), floor(z))` is liquid, or while the player pushes into a bank: the block just ahead of the
+  body in the move direction at the feet level is solid and the block one below the feet block is liquid. This
+  carries the feet over a bank at the water top or one block above it; a bank two blocks above the water stays out
+  of reach, and open water has no wall to push on, so holding jump only bobs at the surface. Leaving water
+  restores normal rules.
 - Collision: move one axis at a time in the order x, y, z. After adding `v * dt` on an axis, find all solid blocks
   (`VX.blocks.isSolid`; water is not solid, leaves are solid) intersecting the player AABB and clamp the position
   to the block face, zeroing that velocity component. `onGround` is set false before the y move of each substep
@@ -304,9 +309,10 @@ Behaviour:
   `(0, 0, 0)`. No hit within `maxDist` returns `null`.
 
 Tests must cover (a stub `world` with only `getBlock` is enough): a player falls and lands on a flat world;
-jump apex clears one block but not two; walking into a wall stops; water slows horizontal movement; raycast
-straight down hits the top face with normal `(0, 1, 0)`; raycast through water skips it; `dt` splitting matches a
-single small step.
+jump apex clears one block but not two; walking into a wall stops; water slows horizontal movement; swimming
+into a bank level with the water and one block above it climbs out; a bank two blocks above the water stays out
+of reach; holding jump in open water bobs at the surface; raycast straight down hits the top face with normal
+`(0, 1, 0)`; raycast through water skips it; `dt` splitting matches a single small step.
 
 ## Part 4: renderer
 
