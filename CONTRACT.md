@@ -681,10 +681,10 @@ Defined by Part 13, owned by Part 17: `{ health, sinceHit, regenTimer, dead }`.
 
 `?creative=1` in `location.search`, read by Part 17 only:
 
-- The hotbar holds every placeable block kind without limit: all table entries with `hotbar: true` except
-  water, in id order — `[1, 2, 3, 4, 5, 6, 7, 8, 10, 11]`, exactly nine kinds, the stage 1 hotbar size.
-  Placing does not consume. The inventory object exists for `VX.debug` but survival rules never read it and
-  it is never saved.
+- Creative gives every placeable block kind without limit: all table entries with `hotbar: true` except
+  water, in id order — `[1, 2, 3, 4, 5, 6, 7, 8, 10, 11]`, ten kinds. The hotbar (slots 0..8) holds the first
+  nine; the tenth, workbench (11), sits in bag slot 9 and is reached through the bag screen. Placing does not
+  consume. The inventory object exists for `VX.debug` but survival rules never read it and it is never saved.
 - Digging is instant: the aimed block is removed at once, with no harvest progress and no drops.
 - Flying is allowed. In survival the F key does nothing and `player.flying` stays false.
 - Murks and animals do not appear on their own. Creatures spawned through `VX.debug` behave normally.
@@ -726,8 +726,9 @@ All three follow the stage 1 rule: no-op when localStorage is unavailable or thr
 ### Who builds and who draws
 
 - Figures: Part 11 builds every figure mesh (format in its section). Part 12 builds and draws nothing.
-  Part 17 builds one figure per visible creature plus the player each frame and passes them in `frame.figures`
-  and `frame.held`. Part 15 draws them; no other part draws figure meshes.
+  Part 17 builds the figures for the visible creatures and the player, rebuilding a figure only when its pose
+  changed, and passes them in `frame.figures` and `frame.held`. Part 15 draws them from reusable buffers; no
+  other part draws figure meshes.
 - Sound: Part 17 calls `VX.sound` for every effect except `uiClick`, which Part 16 calls (see Parts 14 and 16).
 
 ## Part 7: inventory
@@ -989,7 +990,8 @@ Exports on `VX.creatures`:
     by `rand`) at one spot, random angle, distance `ANIMAL_SPAWN_MIN..ANIMAL_SPAWN_MAX`.
   - Ground test for a candidate `(x, z)`: scan `y` from 63 down through `world.getBlock`; the first solid
     non-liquid block found at height `sy` must have the two blocks above it (`sy + 1`, `sy + 2`) non-solid and
-    non-liquid, and the candidate must be at least 4 blocks from the player in xz. Try up to 8 candidates per
+    non-liquid, the column's surface block (its highest non-air block) must not be water, and the candidate
+    must be at least 4 blocks from the player in xz. Try up to 8 candidates per
     attempt; when none qualifies, skip this spawn. New creatures get `health` from `VX.items` (murk 10, cow 8,
     pig 5), `state: 'wander'`, fresh timers, `hitTimer` and `flashTimer` 0, `vocalTimer` 2..8 (used for the
     animal sounds and the murk growls alike).
@@ -1006,11 +1008,13 @@ Exports on `VX.creatures`:
     hit, Part 13 sets `state: 'flee'` and `stateTimer = VX.items.ANIMAL_FLEE_TIME`; during `'flee'` they run
     from the player at `ANIMAL_FLEE_SPEED` until `stateTimer` reaches 0, then wander again.
   - Movement and collision, per creature: attempt the move along `yaw`; the AABB (0.6 footprint, the kind's
-    height) is tested against `world.getBlock` like the player's, axis by axis. No gravity: a creature only
-    moves to a column whose ground support (highest solid non-liquid block top) is within 1 block of its feet
-    — moving up a one-block step raises `y` by 1; when blocked horizontally and the step is not possible, the
-    move stops and a wanderer re-rolls its direction. Creatures cannot pass through blocks, so walls and a
-    roof keep a murk out.
+    height) is tested against `world.getBlock` like the player's, axis by axis. A horizontal move into a column
+    whose top is more than 1 block above the feet is refused (a wall), and a column whose surface is water is
+    refused too, so land creatures never walk into water. Each step the feet settle onto the highest solid
+    non-liquid block top under the footprint: they step up at most 1 block and fall at up to 12 blocks per
+    second, so a creature never floats when the block under it is removed. When the horizontal move is blocked
+    and no step is possible, the move stops and a wanderer re-rolls its direction. Creatures cannot pass
+    through blocks, so walls and a roof keep a murk out.
   - Despawn: any creature more than `DESPAWN_DIST` from the player is removed (except murks in `'fade'`,
     which finish their fade first).
 - `VX.creatures.resetVocal(creature, rand)` -> void. Sets `vocalTimer` to 4..8 s (the animal's low or grunt,
@@ -1056,7 +1060,9 @@ Exports on `VX.vitals`:
 - `VX.vitals.creatureInCrosshair(list, player, maxDist)` -> creature or `null`. Ray test from the eye
   `(player.x, player.y + eyeHeight, player.z)` along the player's view direction (the stage 1 ray direction
   formula), against each creature's AABB from `VX.creatures.sizeOf(creature.kind)` centred on its feet
-  position. The nearest hit within `maxDist` (default 5) wins; no creature or none in reach: `null`.
+  position. The nearest creature hit at a distance less than `maxDist` (default 5) wins; no creature or none
+  that far: `null`. Part 17 passes the distance to the aimed block as `maxDist`, so a creature only counts
+  when it is nearer than the block in front of it.
 - `VX.vitals.hitCreature(creature, toolId, player)` -> `{ damage: int, tool: int | null, died: bool, drops: { item, count }[] }`.
   - `damage` is `VX.items.damageFor(toolId)`: 1 by hand, 3 for any wood tool, 5 for any stone tool.
   - `tool` is `toolId` when it is a tool id, else `null` (Part 17 wears the tool by one when `tool` is not
@@ -1149,6 +1155,13 @@ the stage 1 `src/main.js` and `tests/main.test.js` must keep working against thi
   look, e.g. a dark overlay cube scaled by progress or the outline darkening; it must be clearly visible at
   0.5 and near-full at 1.
 
+### Drawing figures
+
+`frame.figures`, `frame.held` and the bursts are figure meshes. Part 15 draws them with dedicated reusable
+buffers that it refills each frame (uploading the new positions, normals, colours and indices into the
+existing buffers), never through the per-chunk mesh cache and never by creating and deleting a vertex array
+and four buffers every frame. Chunk meshes keep the stage 1 per-object buffer cache; figures do not use it.
+
 ### Light and sky fixes (the goals' browser findings)
 
 - Night must be clearly playable in cool dim light: the daylight floor at night rises from 0.25 to at least
@@ -1187,10 +1200,14 @@ unchanged, with the hotbar and start screen looking as they do now.
 
 ### New optional `opts` callbacks (stage 1 `opts` keeps working unchanged)
 
-- `onHoldStart()` / `onHoldEnd()`: dig button (mouse button 0) pressed / released, in pointer-lock mode and
-  in drag mode. The hold events fire on mousedown and mouseup regardless of how far the mouse moved; the
-  stage 1 quick-click rule for `onDig` (release under 5 pixels of movement) is unchanged, so Part 17 must
-  treat `onDig` and `onHoldStart` as the same "start harvesting" trigger and keep it idempotent.
+- `onHoldStart()` / `onHoldEnd()`: the dig press (mouse button 0), in pointer-lock mode and in drag mode. A
+  press begins on mousedown and ends on mouseup, however far the mouse moved: `onHoldStart()` fires on
+  mousedown and `onHoldEnd()` on mouseup. When these hold callbacks are registered they are the single dig
+  trigger and `onDig()` is not fired for the same press, so one press produces exactly one hold pair and never
+  a second dig action. On mouseup the dig button fires `onHoldEnd()`; `onDig()` follows it only in the stage 1
+  configuration, where no hold callback is registered and `onHoldEnd` does not exist — the two never fire for
+  the same press. The click that only re-locks the pointer after Escape (the stage 1 `swallowClick` path)
+  fires neither `onHoldStart` nor `onHoldEnd` nor `onDig`.
 - `onBag()`: `KeyE` pressed (ignore `e.repeat`).
 - `onViewToggle()`: `KeyV` pressed (ignore `e.repeat`).
 - `onSoundToggle()`: `KeyM` pressed (ignore `e.repeat`).
@@ -1254,10 +1271,11 @@ lives in the part that owns it. The stage 1 startup, chunk streaming, mesh budge
 1. `creative = location.search contains 'creative=1'`.
 2. `inv = VX.inventory.create()`; in survival `VX.inventory.load(inv, seed)`. In creative the inventory
    exists for `VX.debug` only and is never saved.
-3. Hotbar selection: survival selects inventory slot `ui.selected` (0..8). In creative, slots 0..8 of `inv`
+3. Hotbar selection: survival selects inventory slot `ui.selected` (0..8). In creative, slots 0..9 of `inv`
    are filled with the kind list `[1, 2, 3, 4, 5, 6, 7, 8, 10, 11]` (placeable kinds except water, from the
-   `hotbar` table flags), one unit each, and `ui.setInventory(inv)` draws them; placing never consumes, so
-   the counts stay 1 and the slots are never emptied. `VX.debug.give`/`getInventory` work on the same slots.
+   `hotbar` table flags), one unit each: slots 0..8 are the hotbar and slot 9 holds the tenth kind (workbench)
+   for the bag screen. `ui.setInventory(inv)` draws them; placing never consumes, so the counts stay 1 and
+   the slots are never emptied. `VX.debug.give`/`getInventory` work on the same slots.
 4. `vit = VX.vitals.create()`; `cre = VX.creatures.create()`; `harvestState = VX.harvest.createState()`;
    `holding = false`; `view = 'first'`; `heldMesh = null`, `heldSwing = 0`; `walkDist = 0` (footstep
    distance accumulator); `bursts = []` (murk death effects: `{ mesh, x, y, z, until }`).
@@ -1273,41 +1291,49 @@ lives in the part that owns it. The stage 1 startup, chunk streaming, mesh budge
 ### Each frame, in order
 
 1. `dt`, `fps`, `state.time` advance and chunk streaming exactly as stage 1.
-2. `VX.physics.step(player, world, dt, started ? ui.input : noInput)`.
+2. `VX.physics.step(player, world, dt, (started && !vit.dead) ? ui.input : noInput)`.
 3. Creatures (skipped when not started):
    - `VX.creatures.trySpawn(cre, world, player, state.time, rand, dt)` and
      `VX.creatures.step(cre, world, player, dt, state.time, rand)`, where `rand` is
      `VX.core.mulberry32((seed + frameCount) >>> 0)` and `frameCount` is a counter raised once per frame.
      In creative, auto-spawn is skipped (no murks, no animals appear on their own); debug-spawned creatures
      still step.
-   - Murk hits on the player: for each murk with `hitTimer <= 0` whose body is within 1.1 blocks of the
-     player (xz distance to the creature centre below 1.1, or overlapping AABBs), call
-     `VX.vitals.hitPlayer(vit, player, VX.items.MURK_DAMAGE, creature.x, creature.z)`, set
-     `creature.hitTimer = VX.items.MURK_HIT_PAUSE`, play `hurt`, call `ui.setHurtFlash()`. When `hitPlayer`
-     returns true (the player fell): play `fell`, call `ui.showFell()`, and after about 2.5 s set the player
-     position back to the world spawn point, zero the velocities and call `VX.vitals.respawn(vit)`. The
-     inventory is kept.
+   - Murk hits on the player: while `vit.dead` is true no hit lands (creatures keep moving); otherwise for
+     each murk with `hitTimer <= 0` whose body is within 1.1 blocks of the player (xz distance to the
+     creature centre below 1.1, or overlapping AABBs), call `VX.vitals.hitPlayer(vit, player,
+     VX.items.MURK_DAMAGE, creature.x, creature.z)`, set `creature.hitTimer = VX.items.MURK_HIT_PAUSE`, play
+     `hurt`, call `ui.setHurtFlash()`. When `hitPlayer` returns true (the player fell): play `fell`, call
+     `ui.showFell()`, and after about 2.5 s set the player position back to the world spawn point, zero the
+     velocities and call `VX.vitals.respawn(vit)`. The inventory is kept.
 4. `VX.vitals.update(vit, dt)`.
-5. Aim: `aim = VX.physics.raycast(world, player, 5)`; `creature = VX.vitals.creatureInCrosshair(cre.list, player, 5)`.
+5. Aim: `aim = VX.physics.raycast(world, player, 5)`. A creature may be hit only when it is nearer than the
+   aimed block, so a creature behind the block cannot be hit and the aimed block can still be harvested. Part
+   17 measures the distance from the eye to the aimed block's hit face (the raycast returns the hit block and
+   the normal of the face it was entered through) and passes that distance as `maxDist`:
+   `creature = VX.vitals.creatureInCrosshair(cre.list, player, aimHitDistance)`, or the full reach 5 when
+   there is no aim.
 6. Harvest hold (survival only): while `holding` and no creature is in the crosshair and there is an aim:
    - if the aim block differs from `harvestState.x/y/z`, `VX.harvest.startAt(harvestState, aim...)`.
    - `res = VX.harvest.advance(harvestState, dt, blockId, selectedToolId)`; `ui.setHarvestProgress(res.fraction)`;
      play `tick` about every 0.25 s of holding.
-   - on `res.done`: `world.setBlock(aim..., AIR)`, `world.saveEdits()`, mesh invalidation as stage 1; give
-     each drop from `VX.harvest.drops` to the inventory (`VX.inventory.add`), `ui.showPickup('+N name')` and
-     play `pickup` for each drop that fit; if a tool was in hand, `VX.inventory.wearTool(inv, slot)` — play
-     `toolBreak` when it returns true; `holding = false`, `ui.setHarvestProgress(null)`.
+   - on `res.done`: `world.setBlock(aim..., AIR)`, `world.saveEdits()`, mesh invalidation as stage 1; play
+     `break`; give each drop from `VX.harvest.drops` to the inventory (`VX.inventory.add`),
+     `ui.showPickup('+N name')` and play `pickup` for each drop that fit; if a tool was in hand,
+     `VX.inventory.wearTool(inv, slot)` — play `toolBreak` when it returns true. The hold does not stop: the
+     player keeps the button down and the next aimed block starts from 0 (the first bullet's `startAt` runs
+     once the aim moves to the block behind).
    - when `holding` and a creature is in the crosshair or the aim is lost: the hold stops without harvesting
      (`holding = false`, progress ring hidden).
-7. `onHoldStart()` / `onDig()` (both mean "start harvesting"; idempotent — a quick click fires both):
-   - with a creature in the crosshair: hit it instead of harvesting —
+7. The dig press, delivered by `onHoldStart()`; `onDig()` and `VX.debug.dig()` route to the same handler, so
+   one press is exactly one action:
+   - with a creature in the crosshair (both modes): hit it —
      `res = VX.vitals.hitCreature(creature, selectedToolId, player)`; if `res.tool`, wear it (`toolBreak`
      sound when it breaks); play `hit`; if `res.died`: remove the creature from `cre.list`, give each of its
      `drops` to the inventory with the pickup note and `pickup` sound (a murk has no drops), and for a murk
      also play `murkDie` and push a `{ mesh: VX.figures.burst(seed), x, y, z, until }` entry into `bursts`.
    - otherwise in survival: `holding = true`, `VX.harvest.startAt(harvestState, aim...)` when there is an
      aimed harvestable block (nothing starts on air or water).
-   - in creative: `onDig` removes the aimed block instantly (`world.setBlock` AIR, save, invalidate); no
+   - otherwise in creative: remove the aimed block instantly (`world.setBlock` AIR, save, invalidate); no
      drops, no harvest state.
 8. `onPlace()` (right click), routed in this order:
    - creative: place the selected kind at the aim face as stage 1 (never inside the player), no consumption.
@@ -1316,7 +1342,8 @@ lives in the part that owns it. The stage 1 startup, chunk streaming, mesh budge
         `VX.vitals.eat(vit)`, play `eat`;
      2. the aimed block is a workbench: open the workbench screen (`ui.setWorkbenchOpen(true)`) and return;
      3. the selected item is a block item: place at the aim face under the stage 1 rules (never inside the
-        player), and on a successful `world.setBlock` call `VX.inventory.takeOne(inv, slot)` and save;
+        player), and on a successful `world.setBlock` call `VX.inventory.takeOne(inv, slot)`, play `place`
+        and save;
      4. otherwise (tools, sticks, empty slot, no aim): nothing happens.
 9. Views and camera:
    - first view: camera at the eye, as stage 1; `frame.held` is set when the selected slot holds an item:
@@ -1332,6 +1359,10 @@ lives in the part that owns it. The stage 1 startup, chunk streaming, mesh budge
      `held` the selected item id); every creature within `VIEW_DISTANCE * CHUNK_SIZE + 8` blocks of the
      camera gets its kind figure (`VX.figures.murk/cow/pig` with `walkPhase` and `flash` from `flashTimer`);
      `bursts` entries past their `until` time are dropped. In first view only creatures and bursts are drawn.
+     Part 17 caches the player figure and each creature's figure and rebuilds one only when its pose changed
+     since the last frame (for the player: `walkPhase`, `sprint`, `swing`, `flash`, `held`; for a creature:
+     `walkPhase`, `flashTimer`), so the mesh arrays are not rebuilt while nothing moves; Part 15 still refills
+     its reusable buffers each frame.
 10. `renderer.drawFrame({ time, camera, chunks, outline: aim ? { x, y, z, progress: holding ? fraction : 0 } : null,
     view, figures, held })` — the stage 1 fields unchanged, the new ones from steps 9 and 6.
 11. Ui updates: `ui.setInfo` keeps the stage 1 line format (seed, position, fps); `ui.setHealth(vit.health)`
@@ -1343,6 +1374,28 @@ lives in the part that owns it. The stage 1 startup, chunk streaming, mesh budge
     `VX.sound.volumeForDistance(distance, 24)`, then `VX.creatures.resetVocal(creature, rand)`.
 13. Saving: the inventory is saved (`VX.inventory.save(inv, seed)`) when the dirty flag is set and at most
     once per second; world edits save exactly as stage 1.
+
+### Input handlers
+
+One line per ui callback Part 17 registers (Part 16 fires them; see the Part 16 section):
+
+- `onHoldStart()` / `onDig()`: the dig press (step 7). `onDig()` and `VX.debug.dig()` route to the same
+  handler, so one press is exactly one action.
+- `onHoldEnd()`: ends the harvest hold (`holding = false`, progress ring hidden); it does not undo a block
+  that already broke.
+- `onBag()`: toggles the bag screen with `ui.setBagOpen`; opening one screen closes the other (opening the bag
+  closes the workbench screen and vice versa); plays `uiClick`.
+- `onViewToggle()`: flips `view` between `'first'` and `'third'`; no sound.
+- `onSoundToggle()`: calls `VX.sound.toggle()`; no sound.
+- `onSlotClick(from, to)`: calls `VX.inventory.transfer(inv, from, to)` and marks the inventory dirty; the slot
+  clicks already play `uiClick` (Part 16).
+- `onCraft(recipeId, atWorkbench)`: calls `VX.crafting.craft(inv, recipeId, atWorkbench)`; on true, marks the
+  inventory dirty and plays `craft`; on false, nothing.
+- The workbench screen closes on its own when the player moves more than 5 blocks from the bench it was opened
+  at: Part 17 records the bench block position when the screen opens and checks the distance each frame.
+
+While `vit.dead` is true the dig and place handlers do nothing (the fall screen is up) and the player takes no
+input (step 2); creatures keep moving (step 3).
 
 ### VX.debug (stage 2 additions; every stage 1 function keeps its name and behaviour)
 
