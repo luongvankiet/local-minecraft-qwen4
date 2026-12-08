@@ -14,11 +14,14 @@ function makeElement(id) {
     textContent: '',
     style: {},
     children: [],
+    listeners: {},
     appendChild(child) {
       this.children.push(child);
     },
     classList: { toggle() {} },
-    addEventListener() {},
+    addEventListener(type, fn) {
+      (this.listeners[type] || (this.listeners[type] = [])).push(fn);
+    },
     clientWidth: 1280,
     clientHeight: 720
   };
@@ -84,18 +87,40 @@ canvas.getContext = function (type) {
   return type === 'webgl2' ? gl : null;
 };
 
-globalThis.window = { addEventListener() {}, innerWidth: 1280, innerHeight: 720 };
+globalThis.window = {
+  listeners: {},
+  addEventListener(type, fn) {
+    (this.listeners[type] || (this.listeners[type] = [])).push(fn);
+  },
+  innerWidth: 1280,
+  innerHeight: 720
+};
 globalThis.location = { search: '?seed=loamlands&nolock=1' };
 globalThis.localStorage = storage;
+const elements = { canvas };
 globalThis.document = {
+  listeners: {},
+  pointerLockElement: null,
   getElementById(id) {
-    return id === 'canvas' ? canvas : makeElement(id);
+    if (!elements[id]) elements[id] = makeElement(id);
+    return elements[id];
   },
   createElement() {
     return makeElement();
   },
-  addEventListener() {},
-  pointerLockElement: null
+  addEventListener(type, fn) {
+    (this.listeners[type] || (this.listeners[type] = [])).push(fn);
+  }
+};
+
+let lockRequests = 0;
+let lockGranted = false;
+canvas.requestPointerLock = function () {
+  lockRequests++;
+  if (lockGranted) {
+    globalThis.document.pointerLockElement = canvas;
+    for (const fn of globalThis.document.listeners.pointerlockchange || []) fn();
+  }
 };
 globalThis.requestAnimationFrame = function (cb) {
   rafQueue.push(cb);
@@ -215,6 +240,40 @@ test('setTime, stepTime, setPosition, setLook and resetEdits behave as specified
   assert.strictEqual(VX.debug.getState().chunksLoaded, 0, 'edits reset regenerates from pure terrain');
   runFrames(3);
   assert.ok(VX.debug.getState().chunksLoaded > 0, 'streaming resumes after reset');
+});
+
+test('a lost pointer lock is regained by the next canvas click', () => {
+  const doc = globalThis.document;
+  const startScreen = doc.getElementById('start-screen');
+  globalThis.location.search = '?seed=loamlands';
+
+  // Clicking the start screen captures the pointer, as in Minecraft.
+  lockGranted = true;
+  startScreen.listeners.click.at(-1)();
+  assert.strictEqual(lockRequests, 1);
+  assert.strictEqual(doc.pointerLockElement, canvas);
+
+  // Losing the lock (Escape) leaves the game up; the start screen stays hidden.
+  doc.pointerLockElement = null;
+  for (const fn of doc.listeners.pointerlockchange || []) fn();
+  assert.strictEqual(startScreen.hidden, true);
+
+  // The next canvas click asks for the lock again and does not dig.
+  const editsBefore = storage.getItem('loamlands:edits:' + boot.seed);
+  canvas.listeners.mousedown.at(-1)({ button: 0, clientX: 400, clientY: 300 });
+  assert.strictEqual(lockRequests, 2);
+  window.listeners.mouseup.at(-1)();
+  assert.strictEqual(storage.getItem('loamlands:edits:' + boot.seed), editsBefore);
+
+  // Once the lock is back, a click digs the aimed block.
+  VX.debug.setPosition(boot.player.x, boot.player.y, boot.player.z);
+  VX.debug.setLook(0, -1.5);
+  canvas.listeners.mousedown.at(-1)({ button: 0 });
+  assert.strictEqual(doc.pointerLockElement, canvas);
+  canvas.listeners.mousedown.at(-1)({ button: 0 });
+  assert.notStrictEqual(storage.getItem('loamlands:edits:' + boot.seed), editsBefore);
+
+  globalThis.location.search = '?seed=loamlands&nolock=1';
 });
 
 test('the game keeps running when VX.ui.create throws', () => {

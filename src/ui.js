@@ -33,6 +33,8 @@
     };
 
     let locked = false;
+    let everLocked = false;
+    let swallowClick = false;
     let drag = null;
 
     const cells = [];
@@ -174,20 +176,23 @@
     }
 
     function tryPointerLock() {
-      if (location.search.indexOf('nolock=1') !== -1) return;
-      if (typeof canvas.requestPointerLock !== 'function') return;
+      if (location.search.indexOf('nolock=1') !== -1) return false;
+      if (typeof canvas.requestPointerLock !== 'function') return false;
       try {
         const result = canvas.requestPointerLock();
         if (result && typeof result.catch === 'function') {
           result.catch(function () {});
         }
+        return true;
       } catch (err) {
         locked = false;
+        return false;
       }
     }
 
     function onPointerLockChange() {
       locked = document.pointerLockElement === canvas;
+      if (locked) everLocked = true;
     }
 
     function onPointerLockError() {
@@ -198,6 +203,12 @@
       if (locked) {
         if (e.button === 0) opts.onDig();
         else if (e.button === 2) opts.onPlace();
+        return;
+      }
+      // Once the lock has worked, a click on the canvas asks for it again
+      // instead of digging or dragging: free mouse-look returns, as in Minecraft.
+      if (everLocked && tryPointerLock()) {
+        swallowClick = true;
         return;
       }
       drag = { button: e.button, x: e.clientX, y: e.clientY, total: 0 };
@@ -217,6 +228,10 @@
     }
 
     function onMouseUp() {
+      if (swallowClick) {
+        swallowClick = false;
+        return;
+      }
       if (!drag) return;
       const held = drag;
       drag = null;
